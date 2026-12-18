@@ -76,7 +76,7 @@ Claude Code is the brain; bring your own subscription.
 2. **Let macOS flinch once.** The app is not notarized by Apple yet. If macOS blocks the first launch, open System Settings › Privacy & Security and click **Open Anyway**.
 3. **Click "Claude" in the app.** It installs the Claude Code plugin and lets you pick a workspace folder. Then start Claude Code in that folder and describe something, badly.
 
-Homebrew, coming soon:
+Or with Homebrew:
 
 ```sh
 brew install --cask vaiarla/tap/3d-viewainius
