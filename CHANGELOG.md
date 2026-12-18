@@ -3,6 +3,10 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.10 — 2026-12-18
+- The app has a new internal ID (`com.viewainius.app`). After updating, macOS may ask once more for access to Documents and to Terminal, and panels you collapsed open again. Your models and settings are untouched.
+- Uninstalling with Homebrew (`brew uninstall --zap`) now also removes the app's caches and preferences.
+
 ## 0.2.9 — 2026-12-18
 - Privacy, tightened: tool data that happens to use the names `error` or `model` no longer reaches the app either.
 - Fixed: in a workspace folder with a `"` in its name the plugin could not reach the app at all.

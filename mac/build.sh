@@ -37,7 +37,7 @@ cat > "$APP/Contents/Info.plist" <<PL
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>3D Viewainius${SIDE:+ (dev)}</string>
-<key>CFBundleIdentifier</key><string>tech.goldingen.3dviewainius${SIDE:+.dev}</string>
+<key>CFBundleIdentifier</key><string>com.viewainius.app${SIDE:+.dev}</string>
 <key>CFBundleExecutable</key><string>3DViewainius</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
