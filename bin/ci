@@ -1,0 +1,17 @@
+#!/bin/zsh
+# All checks, in one command. Claude runs this before every push; .githooks/pre-push runs it too,
+# and .github/workflows/ci.yml runs the lint and test steps on every pull request to main.
+# If you change a step here, change the workflow as well.
+set -e
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT/app"
+step() { print -P "%F{208}▸ $1%f"; }
+[ -d node_modules ] || { echo "run npm install in app/ first"; exit 1; }
+step "lint (ESLint)";            npx eslint .
+step "tests (node --test)";      node --test test/
+step "shell scripts parse";      for f in "$ROOT"/bin/* "$ROOT"/mac/*.sh "$ROOT"/.githooks/*; do zsh -n "$f"; done
+step "JSON files parse";         for f in "$ROOT"/.claude-plugin/marketplace.json "$ROOT"/claude-plugin/.claude-plugin/plugin.json "$ROOT"/claude-plugin/hooks/hooks.json "$ROOT"/.claude/settings.json; do node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$f"; done
+step "versions agree";           V="$(cat "$ROOT/VERSION")"; grep -q "\"version\": \"$V\"" "$ROOT/claude-plugin/.claude-plugin/plugin.json" || { echo "VERSION ($V) and claude-plugin/.claude-plugin/plugin.json disagree"; exit 1; }
+if command -v ruby >/dev/null;   then step "SketchUp script parses"; ruby -c importers/skp_preflight.rb >/dev/null; fi
+if command -v swiftc >/dev/null; then step "Swift compiles";         swiftc -typecheck "$ROOT/mac/main.swift" -framework Cocoa -framework WebKit; for f in render-icon shortcut-icon; do swiftc -typecheck "$ROOT/mac/$f.swift"; done; fi
+if command -v claude >/dev/null; then step "Claude plugin validates"; claude plugin validate "$ROOT/claude-plugin" >/dev/null; fi
+print -P "%F{green}✔ all checks passed%f"

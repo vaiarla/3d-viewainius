@@ -1,0 +1,59 @@
+# Inventory: what already exists (look here before writing anything new)
+
+Adding a second copy of something on this list is a defect. If the existing thing does not fit, say what you found
+and why it does not fit before building another.
+
+## Libraries (all from npm, pinned in `app/package.json`)
+| Need | Use |
+|---|---|
+| 3D engine, loaders, exporters | `three` (through `app/viewer/three.js`; models get it as `ctx.THREE`) |
+| Camera movement, named views, zoom | `camera-controls` |
+| Reading and writing glTF/GLB | `@gltf-transform/core`, `@gltf-transform/functions` |
+| STEP files | `occt-import-js` |
+| Freehand drawing with pens and an eraser | `signature_pad` |
+| Width and height of a picture file | `image-size` |
+| DXF files (DWG first goes through LibreDWG's `dwg2dxf`) | `dxf-parser` |
+| Tests, HTTP server, file watching | Node.js built-ins (`node:test`, `node:http`, `fs.watch`): no framework |
+
+## Server (`app/`)
+| Need | Use |
+|---|---|
+| Where the workspace, config and app folders are; a new workspace | `paths.mjs`: `workspace()`, `readConfig()`, `writeConfig()`, `scaffold()` |
+| A path that must stay inside a folder | `inside(base, rel)` in `server.mjs` |
+| Read a request body, send JSON, push an event to the viewer | `body()`, `json()`, `send()` in `server.mjs` |
+| Ask the viewer for something and wait (pictures) | `askViewer(msg)` in `server.mjs` (`/api/screenshot`, `/api/window`) |
+| Find the running Claude Code session of this workspace and bring its terminal forward | `claudeSessions()`, `activateApp()` in `platform.mjs`; `forThisWorkspace()` in `server.mjs` (`/api/claude/front`) |
+| Donation link | `DONATE_URL` in `paths.mjs`, handed out by `/api/setup` (`donate`); shown as the beer mug `#beer` in the top bar and in the setup panel's footer |
+| What Claude Code is doing (working, waiting, idle, error, model), per session of this workspace | `claudeEvent()`, `claudeNow()` in `server.mjs` (`POST /api/claude/event` from the plugin's hooks, `GET /api/claude/state`, `claude` messages on `/api/events`); shown by `showClaude()` in `main.js`. Every hook goes through `claude-plugin/hooks/tell-app.sh`, which passes on only session id, folder, event, model, error type and tool call id |
+| Turn a PDF page or an oversized picture into a PNG | `rasterize()` in `platform.mjs` |
+| Start an empty project | `newProject()` in `imports.mjs` (`/api/project/new`, the + tile) |
+| Find an installed tool or app, show a file, open a terminal, anything Mac-only | `platform.mjs`: `findTool()`, `openTerminal()`, `openTerminalScript()`, `sketchupApp()`, `launchApp()`, `reveal()`, `openTerminal()`, `isSystemFolder()` |
+| Is there a newer release; install it | `updateState()`, `installUpdate()` in `server.mjs` (`/api/update`); addresses in `paths.mjs` (`RELEASES_PAGE`, `RELEASES_API`, `CASK`) |
+| The app's version | `VERSION` in `paths.mjs` (reads the `VERSION` file); the viewer gets it from `/api/info` |
+| Import a file of any supported kind | `importFile()` in `imports.mjs` (one entry point for drop, CLI and Claude's tool) |
+| A reader for a closed format (licence, terms, install) | an entry in `PLUGINS` in `imports.mjs` |
+| Something Claude should be able to do | a tool in `mcp.mjs` that calls an existing `/api` route |
+| Tell Claude about something once, with the next message | `note()` / `importNotes()` in `imports.mjs`, `contextText()` in `server.mjs` |
+
+## Viewer (`app/viewer/`)
+| Need | Use |
+|---|---|
+| Geometry in a model | `kit.js` helpers (box, bb, pipe, run, disc, dome, tex, face, bake) |
+| Anything a model can call | `ctx` in `stage.js`; documented in `model.d.ts` and the plugin's `SKILL.md` (a test keeps them in step) |
+| A floating panel that collapses | `panel(id, title, body)` in `main.js` |
+| A short message to the user | `toast(msg, ms)` in `main.js` |
+| A modal (setup, plugins) | the `.pbox` / `.phd` markup and styles in `index.html` |
+| Buttons, chips, colours | the CSS variables and `.chip`, `.hbtn` classes at the top of `index.html`: no new colours |
+| A picture of the view | `stage.snapshot()` (current camera), `stage.snapshotView()` (a named view, state restored) |
+| Selecting and drawing on the view (pointing at parts of the model) | `markup.js` |
+| A blank sheet to sketch on (the napkin) | `napkin.js`, drawing by the `signature_pad` library; told to Claude by `napkinText()` in `server.mjs` |
+
+## Outside the app
+| Need | Use |
+|---|---|
+| Drive or check the running viewer from a terminal | `bin/viewer` |
+| Run every check | `bin/ci` |
+| Make a fresh clone ready (git hooks, packages) | `bin/setup-dev`; `bin/session-start` does the hooks part by itself when Claude starts |
+| Development app / release app and .dmg | `mac/build.sh` / `mac/release.sh` |
+| App icon with light and dark versions (macOS 26+) | `mac/AppIcon.icon/icon.json`, compiled by `mac/build.sh` from the owner's layers |
+| First-launch help inside the .dmg (instructions, shortcut to Privacy & Security) | `mac/dmg/`; the shortcut's icon is drawn and set by `mac/shortcut-icon.swift` |

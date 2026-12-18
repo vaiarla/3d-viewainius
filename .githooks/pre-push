@@ -1,0 +1,10 @@
+#!/bin/zsh
+# Installed by `git config core.hooksPath .githooks` (bin/setup-dev does it).
+# 1. Nobody pushes to main from a terminal: push dev, open a pull request, the owner merges on GitHub.
+# 2. Every push runs the checks first.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in refs/heads/main|refs/heads/master)
+    echo "BLOCKED: no direct push to ${remote_ref#refs/heads/}. Push 'dev', open a pull request; the owner merges it on GitHub."; exit 1 ;;
+  esac
+done
+exec "$(git rev-parse --show-toplevel)/bin/ci"

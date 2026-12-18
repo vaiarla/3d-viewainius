@@ -1,0 +1,349 @@
+// Local server for the 3D viewer. No dependencies: run with `node app/server.mjs`.
+// - serves the viewer (app/) and the user's workspace (see paths.mjs) on 127.0.0.1 only
+// - watches the workspace and pushes changes to the viewer (Server-Sent Events)
+// - gives Claude Code a way to see what the viewer sees: status.json and screenshots
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { pluginList, installPlugin, importFile, importNotes, newProject } from './imports.mjs';
+import { randomUUID } from 'node:crypto';
+import { APP, ASSETS, SUPPORT, PORT, DEFAULT_WS, DONATE_URL, VERSION, RELEASES_PAGE, RELEASES_API, CASK, workspace, scaffold, readConfig, writeConfig } from './paths.mjs';
+import { mcpHandler } from './mcp.mjs';
+import { findTool, openUrl, claudeSessions, activateApp, reveal, openTerminal, openTerminalScript, isSystemFolder, insideAppBundle } from './platform.mjs';
+
+let WS, OUT, wsWatch = null;   // set by useWorkspace(); the wizard can switch it
+let lastClaude = null;          // when Claude Code last used the tools (shown in the setup panel)
+const MARKET = path.dirname(APP);   // holds .claude-plugin/marketplace.json (the repo, or Contents/Resources in the app)
+const claudeBin = () => findTool('claude');
+// Anthropic's installer for Claude Code (the terminal tool), as given at https://code.claude.com/docs/en/setup. Fixed text: nothing from a request goes into it.
+const CLAUDE_INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash';
+const RUN_MS = 10 * 60e3;   // long enough for Homebrew to download an update
+const runOut = (cmd, args) => new Promise(ok => execFile(cmd, args, { timeout: RUN_MS, maxBuffer: 1 << 22 }, (e, so, se) => ok({ ok: !e, out: (so + se).trim() })));
+let pluginCache = { at: 0, on: false };
+async function pluginInstalled() {
+  if (Date.now() - pluginCache.at < 20000) return pluginCache.on;
+  const c = claudeBin(); if (!c) return false;
+  const r = await runOut(c, ['plugin', 'list', '--json']); pluginCache = { at: Date.now(), on: r.ok && /"3d-viewainius@/.test(r.out) }; return pluginCache.on;
+}
+const inDir = (a, b) => { const r = path.relative(b, a); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+const mcp = mcpHandler({ port: PORT, onContact: () => { lastClaude = Date.now(); } });
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
+  '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.txt': 'text/plain', '.md': 'text/plain', '.woff2': 'font/woff2' };
+
+const clients = new Set();
+let current = null;   // what the preview shows: a workspace folder such as library/items/x
+const pendingShots = new Map();
+
+function readJSON(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }
+function send(msg) { const s = `data: ${JSON.stringify(msg)}\n\n`; for (const c of clients) c.write(s); }
+function inside(base, rel) { rel = decodeURIComponent(rel); if (rel.split(/[\\/]/).includes('..')) return null; const p = path.resolve(base, '.' + path.sep + rel); return inDir(p, base) ? p : null; }
+function body(req, max = Infinity) { return new Promise((ok, no) => { const b = []; let n = 0; req.on('data', d => { if ((n += d.length) <= max) b.push(d); }); req.on('end', () => n > max ? no(new Error('too large')) : ok(Buffer.concat(b))); req.on('error', no); }); }
+function json(res, code, obj) { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj, null, 2)); }
+// ---------- updates: ask once in a while what the newest release is; never downloads anything by itself ----------
+const UPDATE_CHECK_MS = 12 * 3600e3;
+let updateCache = { at: 0, latest: null };
+const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+async function updateState() {
+  if (Date.now() - updateCache.at > UPDATE_CHECK_MS) {
+    let latest = null;
+    try {
+      const r = await fetch(RELEASES_API, { headers: { 'user-agent': '3d-viewainius', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
+      if (r.ok) latest = String((await r.json()).tag_name || '').replace(/^v/, '') || null;
+    } catch { /* offline, or nothing published yet: no update shown */ }
+    updateCache = { at: Date.now(), latest: /^\d+(\.\d+)*$/.test(latest || '') ? latest : null };
+  }
+  const { latest } = updateCache;
+  return { current: VERSION, latest, available: !!latest && newer(latest, VERSION), page: RELEASES_PAGE };
+}
+// installed with Homebrew: let Homebrew replace the app. Otherwise open the download page.
+async function installUpdate() {
+  const brew = findTool('brew');
+  if (brew && (await runOut(brew, ['list', '--cask', CASK])).ok) {
+    const r = await runOut(brew, ['upgrade', '--cask', CASK]);
+    return { how: 'brew', ok: r.ok, log: r.out.slice(-2000) };
+  }
+  openUrl(RELEASES_PAGE); return { how: 'page', ok: true };
+}
+
+// a Claude session belongs to this workspace when it runs inside it, or in the folder that holds it
+const forThisWorkspace = cwd => !!cwd && (inDir(cwd, WS) || path.dirname(WS) === path.resolve(cwd));
+
+// ---------- what Claude Code is doing: told by the plugin's hooks, for sessions in this workspace only ----------
+const claudeBySession = new Map();   // session id -> { state: idle | working | waiting | error, model, error, at, full }
+// full: this session runs the current plugin (its prompt hook says v=2, or it sent one of the newer events). A session that still runs an
+// older plugin (Claude Code was not restarted after the update) only ever says "a message was sent", never "finished": its "working" is
+// dropped after UNCONFIRMED_MS so the button cannot stick.
+const UNCONFIRMED_MS = Number(process.env.VIEWAINIUS_UNCONFIRMED_MS || 90000);
+const LATE_MS = 3000;   // tool reports are sent in the background: one that lands this soon after "finished" belongs to the turn that ended
+const URGENT = { waiting: 3, working: 2, error: 1, idle: 0 };
+const HOOK_STATE = { UserPromptSubmit: 'working', PermissionRequest: 'waiting', Notification: 'waiting', Stop: 'idle', Interrupt: 'idle', StopFailure: 'error' };
+function claudeNow() {   // one answer for the top bar: the session that most needs a look
+  for (const [id, s] of claudeBySession) if (!s.full && s.state === 'working' && Date.now() - s.at > UNCONFIRMED_MS) claudeBySession.delete(id);
+  let best = null; for (const s of claudeBySession.values()) if (!best || URGENT[s.state] > URGENT[best.state] || (URGENT[s.state] === URGENT[best.state] && s.at > best.at)) best = s;
+  return best ? { state: best.state, model: best.model || null, error: best.error || null } : { state: 'none', model: null, error: null };
+}
+function claudeEvent(e, full = true) {
+  if (!e) return;
+  const id = e.session_id || 'session', ev = e.hook_event_name, prev = claudeBySession.get(id), now = Date.now();
+  if (!prev && !forThisWorkspace(e.cwd)) return;   // a session we already follow stays ours when Claude changes folder during a turn
+  if (ev === 'SessionEnd') claudeBySession.delete(id);
+  else {
+    let state = HOOK_STATE[ev];
+    if (ev === 'SessionStart') state = prev?.state || 'idle';   // also sent after a compaction, in the middle of work
+    if (ev === 'PostToolUse') {
+      if (prev?.state === 'waiting') state = !prev.ask || !e.tool_use_id || prev.ask === e.tool_use_id ? 'working' : 'waiting';   // only the tool that asked ends the wait
+      else if (prev && prev.state !== 'working' && now - prev.stopped < LATE_MS) state = prev.state;
+      else state = 'working';   // also a turn that started without a typed message (a background task finished)
+    }
+    if (!state) return;
+    claudeBySession.set(id, { state, model: (/^claude-/.test(e.model) && e.model) || prev?.model || null,   // a tool's own "model" setting is not the session's
+      at: now, full: full || !!prev?.full,
+      error: ev === 'StopFailure' ? String(e.error || 'error') : state === 'error' ? prev?.error || null : null,
+      ask: ev === 'PermissionRequest' ? e.tool_use_id || null : state === 'waiting' ? prev?.ask || null : null,
+      stopped: ['Stop', 'StopFailure', 'Interrupt'].includes(ev) ? now : prev?.stopped || 0 });
+  }
+  tellClaude();
+}
+let claudeTold = '';
+function tellClaude() { const now = claudeNow(), s = JSON.stringify(now); if (s !== claudeTold) { claudeTold = s; send({ type: 'claude', ...now }); } }
+setInterval(async () => {   // sessions that were closed without saying so: when more are followed than Claude Code runs here, forget the ones silent longest
+  if (!claudeBySession.size) return;
+  const known = [...claudeBySession.keys()];   // a session that starts during the check below is not judged by it
+  const live = (await claudeSessions()).filter(s => forThisWorkspace(s.cwd)).length;
+  const old = known.filter(id => claudeBySession.has(id)).sort((x, y) => claudeBySession.get(x).at - claudeBySession.get(y).at);
+  for (const id of old.slice(0, Math.max(0, old.length - live))) claudeBySession.delete(id);
+  tellClaude();
+}, 20000).unref();
+const VIEWER_ANSWER_MS = 10000;
+// ask the open viewer for a picture and wait for the file it posts back (null if it does not answer)
+async function askViewer(msg) {
+  const id = randomUUID(), done = new Promise(ok => { pendingShots.set(id, ok); setTimeout(() => ok(null), VIEWER_ANSWER_MS); });
+  send({ ...msg, id }); const file = await done; pendingShots.delete(id); return file;
+}
+function setOpen(p) { current = p; fs.writeFileSync(path.join(OUT, 'state.json'), JSON.stringify({ open: p }, null, 2)); send({ type: 'open', path: p }); }
+
+function list() {
+  const scan = (dir, kind) => {
+    const abs = path.join(WS, dir); if (!fs.existsSync(abs)) return [];
+    return fs.readdirSync(abs, { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.'))
+      .map(d => { const rel = `${dir}/${d.name}`, f = path.join(WS, rel);
+        const meta = readJSON(path.join(f, kind === 'project' ? 'project.json' : kind === 'skin' ? 'skin.json' : 'item.json')) || {};
+        return { path: rel, id: d.name, name: meta.name || d.name, category: meta.category || '', meta,
+          thumb: fs.existsSync(path.join(f, 'thumb.png')) ? `/ws/${rel}/thumb.png?t=${fs.statSync(path.join(f, 'thumb.png')).mtimeMs | 0}` : null,
+          hasModel: fs.existsSync(path.join(f, 'model.js')) }; });
+  };
+  const items = scan('library/items', 'item'), projects = scan('projects', 'project');
+  // which models place each item, so deleting one can warn first
+  const users = [...projects, ...items].map(x => { try { return [x.id, fs.readFileSync(path.join(WS, x.path, 'model.js'), 'utf8')]; } catch { return [x.id, '']; } });
+  for (const it of items) it.usedBy = users.filter(([id, src]) => id !== it.id && new RegExp(`place\\(\\s*['"\`]${it.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`).test(src)).map(([id]) => id);
+  return { items, projects, skins: scan('library/skins', 'skin'), open: current };
+}
+
+// ---- watch the workspace; one message per burst of saves ----
+let timer = null, changed = new Set();
+function useWorkspace(ws) {
+  WS = scaffold(ws); OUT = path.join(WS, '.viewer'); fs.mkdirSync(OUT, { recursive: true });
+  current = readJSON(path.join(OUT, 'state.json'))?.open || null;
+  wsWatch?.close();
+  wsWatch = fs.watch(WS, { recursive: true }, (_e, f) => {
+    if (!f || f.startsWith('.viewer') || f.includes('.DS_Store') || /(^|\/)thumb\.png$/.test(f)) return;
+    changed.add(f.split(path.sep).join('/'));
+    clearTimeout(timer); timer = setTimeout(() => { send({ type: 'change', paths: [...changed] }); changed = new Set(); }, 120);
+  });
+  send({ type: 'workspace', path: WS });
+}
+try { useWorkspace(workspace()); }   // an unplugged disk or unreadable folder must not stop the app: fall back, the setup panel can fix it
+catch (e) { console.error(`workspace ${workspace()} unusable (${e.message}); using ${DEFAULT_WS}`); useWorkspace(DEFAULT_WS); }
+
+// the viewer's own code changed: reload the page (the page keeps the open model and camera across it)
+let appTimer = null;
+fs.watch(path.join(APP, 'viewer'), () => { clearTimeout(appTimer); appTimer = setTimeout(() => send({ type: 'reload-app' }), 150); });
+
+// ---- the annotation as text for Claude Code, with the model.js line each thing was made on ----
+function codeLine(src) {
+  const m = /^(.+?\.js):(\d+)/.exec(src || ''); if (!m) return '';
+  try { const l = fs.readFileSync(path.join(WS, m[1]), 'utf8').split('\n')[+m[2] - 1] || ''; const t = l.trim(); return t.length > 160 ? t.slice(0, 157) + '…' : t; } catch { return ''; }
+}
+// ---- the napkin sketch (viewer/napkin.js): told to Claude once per change, like the marks ----
+const NAPKIN_INKS = 'black, red, blue, green, orange';
+function napkinText(consume) {
+  const n = readJSON(path.join(OUT, 'napkin.json')), png = path.join(OUT, 'napkin.png'); if (!n?.strokes?.length || !fs.existsSync(png)) return '';
+  const seenFile = path.join(OUT, 'napkin.seen'); const seen = fs.existsSync(seenFile) ? fs.readFileSync(seenFile, 'utf8') : '';
+  if (consume && seen === n.at) return '';
+  if (consume) { fs.writeFileSync(seenFile, n.at); send({ type: 'napkin-seen' }); }
+  return `[3D Viewainius] The user drew a napkin sketch of what they want${n.path ? ` (open model: ${path.join(WS, n.path)})` : ''}: ${png} (read it).\n`
+    + `It is a rough hand drawing, not to scale; markers are ${NAPKIN_INKS}, and the user may mean something by the colours. `
+    + 'Say in a few words what you understand from it, ask about anything you cannot tell (sizes, which view it shows, what a shape stands for), then build it.\n';
+}
+function contextText(consume) {
+  const a = readJSON(path.join(OUT, 'annotation.json')); if (!a) return '';
+  const seenFile = path.join(OUT, 'annotation.seen'); const seen = fs.existsSync(seenFile) ? fs.readFileSync(seenFile, 'utf8') : '';
+  if (consume && seen === a.at) return '';
+  const fmt = h => { if (!h) return 'nothing (empty space)'; const code = codeLine(h.src);
+    return `${h.src ? path.join(WS, h.src) : 'unknown source'}${code ? `  \`${code}\`` : ''}\n     layer ${h.layer || '-'}${h.item ? `, library item ${h.item}` : ''}${h.instance != null ? `, instance #${h.instance}` : ''}, colour ${h.color}, at [${h.point}] m, part size [${h.size}] m`; };
+  const lines = [`[3D Viewainius] The user pointed at parts of ${path.join(WS, a.path)} in the viewer (camera ${JSON.stringify(a.camera)}).`];
+  if (a.selected?.length) { lines.push('Selected surfaces:'); a.selected.forEach((h, i) => lines.push(` ${i + 1}. ${fmt(h)}`)); }
+  if (a.marks?.length) { lines.push('Drawn on the screen (numbered in the picture):');
+    a.marks.forEach(m => { lines.push(` ${m.n}. ${m.type}${m.type === 'arrow' ? ' pointing at' : m.type === 'circle' ? ' around' : ' over'}:`); (m.hits.length ? m.hits : [null]).forEach(h => lines.push(`     - ${fmt(h)}`));
+      if (m.span) lines.push(`     the ${m.type === 'arrow' ? 'arrow' : 'stroke'} runs from [${m.span[0]}] to [${m.span[1]}] m: ${Math.hypot(...m.span[0].map((v, i) => v - m.span[1][i])).toFixed(3)} m long at the model's current scale`); }); }
+  if (fs.existsSync(path.join(OUT, 'annotation.png'))) lines.push(`Picture with the selection and drawings: ${path.join(OUT, 'annotation.png')} (read it).`);
+  lines.push('Lines are where each part is created in model.js; a part made in a loop or a helper may share a line with others.');
+  if (consume) { fs.writeFileSync(seenFile, a.at); send({ type: 'consumed' }); }
+  return lines.join('\n') + '\n';
+}
+
+http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://x'); const p = u.pathname;
+  // only this machine's own pages and tools: refuse other websites (Origin) and DNS-rebinding tricks (Host)
+  // only this exact origin: pages from other websites and from other local servers (other ports) are refused
+  const local = /^(127\.0\.0\.1|localhost)(:\d+)?$/, self = [`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`], sfs = req.headers['sec-fetch-site'];
+  if (!local.test(req.headers.host || '') || (req.headers.origin && !self.includes(req.headers.origin)) || (sfs && sfs !== 'same-origin' && sfs !== 'none'))
+    { res.writeHead(403); return res.end('forbidden'); }
+  try {
+    if (p === '/mcp') return mcp(req, res, req.method === 'POST' ? await body(req) : Buffer.alloc(0));
+    if (p === '/api/claude/front' && req.method === 'POST') {   // bring the terminal of the Claude session that works in this workspace to the front
+      const here = (await claudeSessions()).filter(s => forThisWorkspace(s.cwd)), s = here.find(s => s.app);
+      if (s) activateApp(s.app);
+      return json(res, 200, { ok: !!s, app: s ? path.basename(s.app, '.app') : null, running: here.length > 0 });   // running without ok: a session whose window could not be found (tmux, ssh)
+    }
+    if (p === '/api/hook' && req.method === 'POST') {   // the plugin's prompt hook: marks and dropped files, once, only for sessions in this workspace
+      let e = {}; try { e = JSON.parse((await body(req)).toString()) || {}; } catch {}
+      if (!forThisWorkspace(e.cwd)) { res.writeHead(200); return res.end(''); }
+      claudeEvent({ ...e, hook_event_name: 'UserPromptSubmit' }, u.searchParams.get('v') === '2');
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(importNotes(OUT, true) + napkinText(true) + contextText(true));
+    }
+    if (p === '/api/claude/event' && req.method === 'POST') {   // the plugin's other hooks: session start and end, waiting, finished, failed
+      try { claudeEvent(JSON.parse((await body(req, 65536)).toString())); } catch {}
+      res.writeHead(204); return res.end();
+    }
+    if (p === '/api/claude/state') return json(res, 200, claudeNow());
+    if (p === '/api/update') return json(res, 200, await updateState());
+    if (p === '/api/update/install' && req.method === 'POST') return json(res, 200, await installUpdate());
+    if (p === '/api/info') return json(res, 200, { version: VERSION, workspace: WS, open: current, annotation: path.join(OUT, 'annotation.png'), napkin: path.join(OUT, 'napkin.png') });   // cheap, for the tools
+    if (p === '/api/setup') {   // the first-run wizard
+      const c = readConfig(), cl = claudeBin();
+      return json(res, 200, { workspace: WS, chosen: !!c.workspace, seen: !!c.setupSeen, defaultWorkspace: DEFAULT_WS, claude: cl, plugin: cl ? await pluginInstalled() : false,
+        lastClaude, claudeInstall: CLAUDE_INSTALL, donate: DONATE_URL, annotation: path.join(OUT, 'annotation.png'), market: MARKET });
+    }
+    if (p === '/api/setup/workspace' && req.method === 'POST') {
+      const dir = path.resolve((u.searchParams.get('path') || '').trim() || '.');
+      if (!path.isAbsolute((u.searchParams.get('path') || '').trim())) return json(res, 400, { error: 'needs a full folder path' });
+      if (isSystemFolder(dir))
+        return json(res, 400, { error: 'pick a folder of its own, not your home folder or a disk: e.g. ~/Documents/3D Viewainius' });
+      const prev = WS; try { useWorkspace(dir); } catch (e) { useWorkspace(prev); return json(res, 400, { error: `can't use that folder: ${e.message}` }); }
+      writeConfig({ workspace: dir }); return json(res, 200, { workspace: WS });
+    }
+    if (p === '/api/setup/seen' && req.method === 'POST') { writeConfig({ setupSeen: true }); return json(res, 200, { ok: true }); }
+    if (p === '/api/setup/connect' && req.method === 'POST') {   // installs the Claude Code plugin from the folder that ships with the app
+      const c = claudeBin(); if (!c) return json(res, 400, { error: 'Claude Code is not installed' });
+      let market = MARKET;
+      if (insideAppBundle(MARKET)) {   // inside the app: copy to a stable folder first (the app may run from a temporary translocated copy)
+        market = path.join(SUPPORT, 'claude-marketplace'); fs.rmSync(market, { recursive: true, force: true });
+        for (const d of ['.claude-plugin', 'claude-plugin']) fs.cpSync(path.join(MARKET, d), path.join(market, d), { recursive: true });
+        await runOut(c, ['plugin', 'marketplace', 'update', 'viewainius']);
+      }
+      const steps = [['plugin', 'marketplace', 'add', market], ['plugin', 'install', '3d-viewainius@viewainius', '--scope', 'user']], log = [];
+      for (const a of steps) { const r = await runOut(c, a); log.push(`$ claude ${a.join(' ')}\n${r.out}`);
+        if (!r.ok && !/already/i.test(r.out)) return json(res, 500, { error: 'install failed', log: log.join('\n') }); }
+      pluginCache.at = 0; return json(res, 200, { ok: true, plugin: await pluginInstalled(), log: log.join('\n') });
+    }
+    if (p === '/api/setup/install-claude' && req.method === 'POST') {   // a Terminal window running Anthropic's own installer, in plain sight
+      openTerminalScript(path.join(SUPPORT, 'Install Claude Code.command'), `echo "3D Viewainius: installing Claude Code with Anthropic's installer:"\necho "  ${CLAUDE_INSTALL}"\necho\n${CLAUDE_INSTALL}\necho\necho "When it says it is installed, go back to 3D Viewainius. To sign in, type: claude"`);
+      return json(res, 200, { ok: true });
+    }
+    if (p === '/api/setup/terminal' && req.method === 'POST') {   // a Terminal window with Claude Code in the workspace
+      const c = claudeBin(); if (!c) return json(res, 400, { error: 'Claude Code is not installed' });
+      openTerminal(WS, c, path.join(SUPPORT, 'Open Claude in workspace.command')); return json(res, 200, { ok: true });
+    }
+    if (p === '/api/events') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+      res.write(`data: ${JSON.stringify({ type: 'hello', open: current, claude: claudeNow() })}\n\n`);
+      clients.add(res); const ping = setInterval(() => res.write(': ping\n\n'), 20000);
+      req.on('close', () => { clients.delete(res); clearInterval(ping); }); return;
+    }
+    if (p === '/api/list') return json(res, 200, list());
+    if (p === '/api/open') {   // GET /api/open?path=library/items/brake-disc-caliper
+      const rel = (u.searchParams.get('path') || '').replace(/^\/+|\/+$/g, '').replace(/^workspace\//, '');
+      const abs = inside(WS, rel);
+      if (!abs || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 404, { error: `no model.js in ${rel}` });
+      setOpen(rel); return json(res, 200, { open: rel, viewers: clients.size });
+    }
+    if (p === '/api/status' && req.method === 'POST') { fs.writeFileSync(path.join(OUT, 'status.json'), await body(req)); return json(res, 200, { ok: true }); }
+    if (p === '/api/status') return json(res, 200, readJSON(path.join(OUT, 'status.json')) || { state: 'no viewer has reported yet' });
+    if (p === '/api/screenshot') {   // asks the open viewer for a PNG and waits for it
+      if (!clients.size) return json(res, 503, { error: 'no viewer is open' });
+      const file = await askViewer({ type: 'snap', view: u.searchParams.get('view') || null, width: u.searchParams.get('width') || null });
+      return file ? json(res, 200, { file, status: readJSON(path.join(OUT, 'status.json')) }) : json(res, 504, { error: 'viewer did not answer' });
+    }
+    if (p === '/api/rename') {   // display name only; the folder (the id other models use) stays
+      const abs = inside(WS, u.searchParams.get('path') || ''), name = (u.searchParams.get('name') || '').trim();
+      const f = abs && ['item.json', 'project.json'].map(n => path.join(abs, n)).find(fs.existsSync) || (abs && path.join(abs, abs.includes(`${path.sep}projects${path.sep}`) ? 'project.json' : 'item.json'));
+      if (!abs || !name || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'bad path or name' });
+      const meta = readJSON(f) || { id: path.basename(abs) }; meta.name = name; fs.writeFileSync(f, JSON.stringify(meta, null, 2) + '\n'); return json(res, 200, { ok: true, name });
+    }
+    if (p === '/api/delete') {   // never deletes: moves the folder to workspace/.trash/
+      const rel = u.searchParams.get('path') || '', abs = inside(WS, rel);
+      if (!abs || !/^(library\/items|projects)\/[^/.][^/]*$/.test(rel) || !fs.existsSync(abs)) return json(res, 400, { error: 'can only trash a library item or a project' });
+      const trash = path.join(WS, '.trash'); fs.mkdirSync(trash, { recursive: true });
+      const dest = path.join(trash, `${path.basename(abs)}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+      fs.renameSync(abs, dest); if (current === rel) setOpen(null);
+      return json(res, 200, { ok: true, trash: path.relative(WS, dest) });
+    }
+    if (p === '/api/reveal') { const abs = inside(WS, u.searchParams.get('path') || ''); if (!abs || !fs.existsSync(abs)) return json(res, 400, { error: 'bad path' }); reveal(abs); return json(res, 200, { ok: true }); }
+    // ---- what the owner pointed at in the viewer (select / draw) ----
+    if (p === '/api/napkin' && req.method === 'POST') { fs.writeFileSync(path.join(OUT, 'napkin.json'), await body(req)); return json(res, 200, { ok: true }); }
+    if (p === '/api/napkin.png' && req.method === 'POST') { fs.writeFileSync(path.join(OUT, 'napkin.png'), await body(req)); return json(res, 200, { ok: true }); }
+    if (p === '/api/napkin/clear' && req.method === 'POST') { for (const f of ['napkin.json', 'napkin.png']) fs.rmSync(path.join(OUT, f), { force: true }); return json(res, 200, { ok: true }); }
+    if (p === '/api/napkin') return json(res, 200, readJSON(path.join(OUT, 'napkin.json')) || {});
+    if (p === '/api/annotation' && req.method === 'POST') { fs.writeFileSync(path.join(OUT, 'annotation.json'), await body(req)); return json(res, 200, { ok: true }); }
+    if (p === '/api/annotation' && req.method === 'DELETE') { for (const f of ['annotation.json', 'annotation.png']) fs.rmSync(path.join(OUT, f), { force: true }); return json(res, 200, { ok: true }); }
+    if (p === '/api/annotation.png' && req.method === 'POST') { fs.writeFileSync(path.join(OUT, 'annotation.png'), await body(req)); return json(res, 200, { ok: true }); }
+    if (p === '/api/plugins') return json(res, 200, pluginList());
+    if (p === '/api/plugins/install' && req.method === 'POST') {   // one click, after the owner has read the terms in the panel
+      installPlugin(u.searchParams.get('id'), send).catch(e => send({ type: 'plugin', id: u.searchParams.get('id'), done: true, ok: false, line: e.message }));
+      return json(res, 202, { started: true });
+    }
+    if (p === '/api/project/new' && req.method === 'POST') { const dir = newProject(WS); setOpen(dir); send({ type: 'tab', name: 'preview' }); return json(res, 200, { path: dir }); }
+    if (p === '/api/import' && req.method === 'POST') {   // a file dropped on the window: ?name=plan.dwg&target=projects/x
+      const name = path.basename(u.searchParams.get('name') || 'file'), buf = await body(req);
+      try { const r = await importFile({ WS, OUT, buf, name, target: u.searchParams.get('target'), send });
+        send({ type: 'import', name, stage: 'done', result: r }); return json(res, 200, r); }
+      catch (e) { send({ type: 'import', name, stage: 'error', error: e.message }); return json(res, 422, { error: e.message }); }
+    }
+    if (p === '/api/context') {   // text for Claude Code; ?consume=1 only returns it once (used by the prompt hook)
+      const c = u.searchParams.get('consume') === '1', txt = importNotes(OUT, c) + napkinText(c) + contextText(c);
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); return res.end(txt);
+    }
+    if (p === '/api/cmd') {   // /api/cmd?type=view&key=front  |  /api/cmd?type=tab&name=library
+      send(Object.fromEntries(u.searchParams)); return json(res, 200, { sent: Object.fromEntries(u.searchParams), viewers: clients.size });
+    }
+    if (p === '/api/window') {   // picture of the whole app window, taken by the Mac app
+      if (!clients.size) return json(res, 503, { error: 'no viewer is open' });
+      const file = await askViewer({ type: 'window' });
+      return file ? json(res, 200, { file }) : json(res, 504, { error: 'no answer: only the Mac app can take window pictures' });
+    }
+    if (p === '/api/window-done') { const file = path.join(OUT, 'window.png'); if (req.method === 'POST') fs.writeFileSync(file, await body(req));
+      pendingShots.get(u.searchParams.get('id'))?.(file); return json(res, 200, { file }); }
+    if (p === '/api/snap' && req.method === 'POST') {
+      const file = path.join(OUT, 'screenshot.png'); fs.writeFileSync(file, await body(req));
+      pendingShots.get(u.searchParams.get('id'))?.(file); return json(res, 200, { file });
+    }
+    if (p === '/api/thumb' && req.method === 'POST') {
+      const abs = inside(WS, u.searchParams.get('path') || '');
+      if (!abs || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'bad path' });
+      fs.writeFileSync(path.join(abs, 'thumb.png'), await body(req)); return json(res, 200, { ok: true });
+    }
+    // ---- static files ----
+    let file = null;
+    if (p === '/' || p === '/index.html') file = path.join(APP, 'viewer', 'index.html');
+    else if (p.startsWith('/app/')) file = inside(APP, p.slice(5));
+    else if (p.startsWith('/ws/')) file = inside(WS, p.slice(4));
+    else if (p.startsWith('/assets/icon/')) file = inside(path.join(ASSETS, 'icon'), p.slice(13));   // the app icon package
+    if (!file || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('not found: ' + p); }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store' });
+    fs.createReadStream(file).pipe(res);
+  } catch (e) { json(res, 500, { error: String(e?.stack || e) }); }
+}).listen(PORT, '127.0.0.1', () => console.log(`3D viewer on http://127.0.0.1:${PORT}  (workspace: ${WS})`));

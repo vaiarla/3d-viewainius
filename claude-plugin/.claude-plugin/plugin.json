@@ -1,0 +1,15 @@
+{
+  "name": "3d-viewainius",
+  "version": "0.2.8",
+  "description": "Connects Claude Code to the 3D Viewainius app: open, check and screenshot models, read what you select or draw in the viewer, import CAD files.",
+  "mcpServers": {
+    "viewainius": {
+      "type": "http",
+      "url": "http://127.0.0.1:7733/mcp"
+    }
+  },
+  "author": {
+    "name": "3D Viewainius"
+  },
+  "license": "GPL-3.0-or-later"
+}

@@ -1,0 +1,34 @@
+// The model contract is written down three times: the code (stage.js ctx, kit.js), the types (model.d.ts)
+// and Claude's skill (SKILL.md). This fails when one of them falls behind.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const app = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const read = f => fs.readFileSync(path.join(app, f), 'utf8');
+const stage = read('viewer/stage.js'), kit = read('viewer/kit.js'), types = read('viewer/model.d.ts');
+const skill = read('../claude-plugin/skills/3d-viewainius/SKILL.md');
+
+const ctxBlock = stage.slice(stage.indexOf('const ctx = {'), stage.indexOf('\n    };', stage.indexOf('const ctx = {')));
+const ctxNames = [...new Set([
+  ...ctxBlock.split('\n')[1].split(',').map(s => s.trim()).filter(Boolean),            // THREE, kit, params, layer, ...
+  ...[...ctxBlock.matchAll(/^ {6}(?:get )?([a-zA-Z]+)(?=[:(,])/gm)].map(m => m[1]),   // root, url, view, ...
+])];
+const kitNames = kit.match(/return \{ ([^}]+) \};/)[1].split(',').map(s => s.trim());
+const iface = name => types.slice(types.indexOf(`export interface ${name} {`), types.indexOf('\n}', types.indexOf(`export interface ${name} {`)));
+
+test('model.d.ts lists everything ctx offers', () => {
+  assert.ok(ctxNames.length > 20, `found only ${ctxNames.length} ctx names: the parser no longer matches stage.js`);
+  const missing = ctxNames.filter(n => !new RegExp(`^  (?:readonly )?${n}[(:<]`, 'm').test(iface('Ctx')));
+  assert.deepEqual(missing, []);
+});
+test('model.d.ts lists every kit helper', () => {
+  const missing = kitNames.filter(n => !new RegExp(`^  ${n}\\(`, 'm').test(iface('Kit')));
+  assert.deepEqual(missing, []);
+});
+test('SKILL.md mentions every kit helper and the main ctx functions', () => {
+  const main = ['layer', 'label', 'dim', 'view', 'info', 'place', 'loadGLB', 'underlay', 'onFrame', 'toggle', 'choice', 'slider', 'clipping'];
+  assert.deepEqual([...kitNames, ...main].filter(n => !new RegExp(`\\b${n}\\b`).test(skill)), []);
+});

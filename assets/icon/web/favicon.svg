@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 300 300">
+  <title>3D Viewainius icon, rounded corners baked in (favicon, Windows, Linux)</title>
+  <defs><clipPath id="r"><rect width="300" height="300" rx="66"/></clipPath></defs>
+  <g clip-path="url(#r)">
+<rect width="300" height="300" fill="#F6EBD3"/>
+  <g fill="none" stroke-width="14">
+    <path d="M-10 236H170A86 86 0 0 0 256 150V-10" stroke="#7A2E1A"/>
+    <path d="M-10 222H170A72 72 0 0 0 242 150V-10" stroke="#C1440E"/>
+    <path d="M-10 208H170A58 58 0 0 0 228 150V-10" stroke="#E8692C"/>
+    <path d="M-10 194H170A44 44 0 0 0 214 150V-10" stroke="#F2A541"/>
+    <path d="M-10 180H170A30 30 0 0 0 200 150V-10" stroke="#F4D35E"/>
+  </g>
+  <polygon points="46,52 104,90 46,128 46,106 72,90 46,74" fill="#2B1B12" stroke="#2B1B12" stroke-width="4" stroke-linejoin="round"/>
+  <rect x="112" y="114" width="52" height="16" rx="4" fill="#2B1B12"/>
+</g>
+</svg>

@@ -1,0 +1,8 @@
+{
+  "name": "Sample apartment",
+  "category": "project",
+  "notes": [
+    "An invented two-bedroom flat, about 95 m2. Not a real building and not taken from any drawing.",
+    "All sizes are made up to be plausible: ceiling 2.6 m, outer walls 0.3 m, inner walls 0.1 m."
+  ]
+}

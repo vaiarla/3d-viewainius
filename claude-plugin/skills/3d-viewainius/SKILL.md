@@ -1,0 +1,109 @@
+---
+name: 3d-viewainius
+description: Use when creating or editing 3D models for the 3D Viewainius app (model.js files in a 3D Viewainius workspace: library items or projects), when placing equipment on an imported floor plan, or when the user refers to something they selected, drew or dropped in the viewer.
+---
+
+# 3D Viewainius: live 3D sketching
+
+The app shows `model.js` files from the user's **workspace** folder and rebuilds them on every save.
+Start with the `workspace` tool: it tells you where the folder is and what it holds. All paths below are relative to it.
+
+```
+library/items/<id>/   model.js, item.json (sizes + sources), optional model.glb; reusable parts (a miner, a rack, a pump)
+projects/<id>/        model.js, project.json; places library items, optional imports/<name>/underlay.json (a dropped plan)
+```
+
+## Leave the app alone
+
+Work only in the workspace folder. Never change the app itself: nothing inside `3D Viewainius.app`, and none of this plugin's own files.
+If the app misbehaves or lacks a feature, tell the user and do not patch it; an update would overwrite the change anyway.
+
+**A bug in the app** (not in a model): say what you saw, then offer to report it at `https://github.com/vaiarla/3d-viewainius/issues`.
+- Check first that it is the app: reproduce it, and search the open issues for the same report.
+- Write a short title, what happened, what was expected, the steps, the app version (in the app's bottom bar) and the macOS version.
+  Leave out the user's name, file paths, project names and model contents unless they ask for them to be included.
+- Show the user the text and **submit only after they say yes**: it is posted publicly under their GitHub account.
+  With their yes, use `gh issue create --repo vaiarla/3d-viewainius` when `gh` is installed and signed in; otherwise give them the link and the text to paste.
+
+## Check every change
+
+1. `open` the model (first time) or just save: the app rebuilds by itself.
+2. `status`: if it reports an error, fix it (it gives file:line) before anything else. A failed build leaves the last good model on screen, so a picture alone does not prove the change worked.
+3. `screenshot` (optionally a named view) and look at it. `window` shows the whole app, panels included.
+
+If the tools are missing, the app is not running: ask the user to open 3D Viewainius, then run `/mcp` to reconnect.
+
+## What the user points at
+
+The user can press **S** to select parts or **D** to draw arrows, circles and strokes, and can drop CAD files on the window.
+Their next message then arrives with that information (a prompt hook), and the `marks` tool returns it at any time:
+the model.js line where each part was made, its layer, colour, position and size, plus a picture with the marks. Look at the picture before editing.
+With **N** they sketch what they want on a napkin (a blank sheet, five marker colours). It arrives the same way as a picture: rough and not to scale. Say what you understand, ask about what you cannot tell (sizes, which view, what a shape stands for), then build.
+
+## A plan with no scale
+
+A dropped picture or PDF has no scale: it is shown 10 m wide as a guess. Never build on the guess.
+
+1. Look for a dimension written on the plan. If there is one, scale from the longest and check the result against a second.
+2. If there is none, say so and ask: "This drawing has no dimensions. Do you know at least one, or can you measure it or ask
+   someone to? One wall length, a window or door width, anything." Ask them to mark it in the viewer (**D**), any way they like.
+3. Read the picture of the marks to understand **what they mean**, not to measure the mark itself:
+   - an arrow pointing at a wall (or window, door): they mean that wall, from one corner to the other;
+   - a line traced along a wall: that wall, corner to corner;
+   - a line with a short tick across each end (three pen strokes, the way an engineer marks a dimension): the two ticks are
+     the two points, the line says "the distance between these". A number is usually given with it.
+   The ends that arrive with an arrow or stroke only help to find the wall or the two points; take their exact place from the plan.
+4. If they marked something but gave no number, ask for it: "OK, this wall. How long is it?" Never guess the number.
+   If it is unclear what the number belongs to (a wall's length or its thickness, a gap between two walls), say what you would take and ask.
+5. Once you have both, say you are scaling, then do it: new width = current width × real length ÷ the same length at the current scale.
+   Set `underlay(..., { width })`, then tell the user a size that follows from it (a room, the whole plan) so they can check it.
+
+## Rules for models
+
+- **Units are metres.** Axes: x across, y up, z towards the viewer. The front faces +z.
+- **Library item origin:** centre of the front bottom edge (x centred, y = 0 at the base, front face at z = 0, body towards −z).
+- **No UI and no brand in a model:** no HTML, CSS, logos or fonts. Models declare views, layers, labels, info and controls; the app draws them.
+- **No `import` between models, and never import Three.js.** Use `ctx.place()` for library items and `ctx.THREE` (Three.js 0.187).
+- **Sizes from datasheets.** Put numbers and their sources in `item.json`; mark guesses as guesses in `notes`.
+- Current Three names: `texture.colorSpace = THREE.SRGBColorSpace`, `THREE.BufferGeometryUtils.mergeGeometries`.
+
+## model.js contract
+
+```js
+export default async function build(ctx) {
+  const { THREE, kit, params, layer, label, dim, view, info, place, loadGLB, underlay, onFrame, url, warn,
+          toggle, choice, slider, clipping } = ctx;
+  const { V, M, box, bb, pipe, run, disc, dome, tex, face, bake } = kit;
+  const g = layer('main', 'Body');                    // a group the user can show/hide; 'dims' is the dimension layer
+  bb(-0.2, 0, -0.6, 0.2, 0.088, 0, M('#c3c6c9'), g);   // box from corner to corner
+  box(w, h, d, M('#888'), x, y, z, g);                  // box by size and centre
+  pipe([x, y, z], [x2, y2, z2], 0.05, M('#36c'), g);    // straight pipe, radius
+  run([[..], [..], [..]], 0.05, M('#36c'), g);          // pipe along points with bends
+  disc([x, y, z], 'x', 0.3, 0.05, M('#444'), g);        // cylinder along an axis (x|y|z), radius, length
+  dim([-0.24, 0, 0.07], [0.24, 0, 0.07], '485.65');     // dimension line: positions in m, text in mm
+  label('Coolant out', [x, y, z], { style: 'sm' });     // sm | big | dm
+  view('iso', 'Front angle', [camX, camY, camZ], [targetX, targetY, targetZ]);   // first view is the default
+  info({ legend: [['#hex', 'what']], stats: [['10 kW', 'Power']] });
+  await place('item-id', { at: [x, y, z], rot: 90, params: {} });   // a library item; rot in degrees about y
+  await loadGLB('model.glb');                         // imported geometry next to model.js
+  await underlay('imports/plan/underlay.json', { at: [0, 0, 0], rot: 0, only: ['A-WALL'], hide: [], opacity: 0.8 });
+  // a dropped picture or PDF is an underlay too; it has no scale, so give its real width: underlay(rel, { width: 24.5 })
+  // ^ a dropped DWG/DXF plan, flat on the ground: plan x -> x, plan y -> -z, metres from the plan's lower-left corner
+  onFrame((dt, t) => { /* animation */ });
+  toggle('flow', 'Flow', true, on => {});                                    // controls: the app draws them,
+  choice('mode', 'Mode', [['summer', 'Summer'], ['winter', 'Winter']], 'summer', v => {});   // fn runs after the build
+  slider('cut', 'Section', { min: -13, max: 89, step: 0.5, value: 89 }, v => {});
+  slider('span', 'Section', { min: -13, max: 89, range: true }, ([lo, hi]) => {});   // two handles
+  clipping(true);                                     // allow section planes on materials
+  // any text may be { en: '..', lv: '..' }: the app shows a language switch. ctx.root is the model's top group.
+  // also: setLayer(key, on), layerVisible(key), lang (current language), tr(text) (text in that language)
+  // bake(g) merges a group's meshes for speed once it is finished; picking still finds the source lines.
+}
+```
+
+## Imports
+
+- **DWG/DXF** dropped on the window (or the `import` tool) become `imports/<name>/underlay.{json,bin}` in the open project, or a new project that already shows the plan. `underlay.json` lists its layers, size and units: use `only`/`hide` to pick layers.
+- **SketchUp (.skp)** gets a pre-flight report (faces, parts, hidden objects, sizes). SketchUp models are often heavy or messy: take sizes from the report and redraw natively rather than importing geometry. Report sizes are [x, y, z] in SketchUp's axes, z up: in the viewer that is x, z (depth), y (height).
+- **STEP** becomes a library item with `model.glb`. Check its size against the datasheet; the up axis varies by supplier.
+- DWG needs the LibreDWG plugin and SketchUp needs SketchUp installed: the user installs them from the app's Plugins panel.

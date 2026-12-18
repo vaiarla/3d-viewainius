@@ -1,0 +1,14 @@
+.DS_Store
+node_modules/
+*.app/
+workspace/.viewer/
+workspace/.trash/
+workspace/projects/*/imports/
+workspace/library/items/*/imports/
+dist/
+.viewainius-dev
+# on the owner's Macs only: originals, the brief, and the link to the private notes
+/Library/
+/Projects/
+/*-handoff-brief.md
+/docs/private

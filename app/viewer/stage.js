@@ -1,0 +1,352 @@
+// The 3D stage: one shared look (lighting, ground, materials) for every model, and the model loader.
+// Used by the app and by exported pages. Knows nothing about the app's tabs or any skin.
+import { THREE } from './three.js';
+import { makeKit } from './kit.js';
+import CameraControls from 'camera-controls';   // github.com/yomotsu/camera-controls (MIT)
+CameraControls.install({ THREE });
+
+export function createStage(el, { base = '/ws/' } = {}) {
+  const R = new THREE.WebGLRenderer({ antialias: true });
+  R.setPixelRatio(Math.min(devicePixelRatio, 2)); R.outputColorSpace = THREE.SRGBColorSpace;
+  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+  el.prepend(R.domElement);
+  const labelsEl = document.createElement('div'); labelsEl.className = 'stage-labels'; el.append(labelsEl);
+  const LR = new THREE.CSS2DRenderer({ element: labelsEl });
+
+  const scene = new THREE.Scene(); const BG = '#d3d1cd';   // light warm grey (was cool #cdd3d8)
+  scene.background = new THREE.Color(BG); scene.fog = new THREE.Fog(BG, 8, 20);
+  scene.environment = new THREE.PMREMGenerator(R).fromScene(new THREE.RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.35;   // the room reflections are much brighter since Three 0.155: matched to the 0.147 pictures
+  const cam = new THREE.PerspectiveCamera(34, 1, 0.01, 60);
+  const ctl = new CameraControls(cam, R.domElement); ctl.maxPolarAngle = Math.PI * 0.495; ctl.smoothTime = 0.12; ctl.draggingSmoothTime = 0.06;
+  ctl.dollyToCursor = true;   // zoom towards the mouse pointer
+  scene.add(new THREE.HemisphereLight('#f4f6f8', '#a9a9a4', 0.32));
+  const sun = new THREE.DirectionalLight('#fff6ea', 0.8 * Math.PI)   /* x PI: Three 0.155+ light units */; scene.add(sun, sun.target);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0002;
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: '#757877', roughness: 1, envMapIntensity: .1 }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  const marks = new THREE.Group(); scene.add(marks);   // selection outlines (not part of the model)
+  let grid = null;
+  const kit = makeKit(THREE);
+  const glb = new THREE.GLTFLoader();
+
+  let model = null, labelsOn = true, dirty = true, size = 1, lang = 'en';
+  const hooks = { changed: null, frameError: null };
+  const tr = x => x == null ? '' : typeof x === 'function' ? x(lang) : typeof x === 'object' && !Array.isArray(x) ? (x[lang] ?? x.en ?? Object.values(x)[0]) : String(x);
+
+  // ---------- where each mesh was made: file:line in model.js, for selection ----------
+  const SRC_RE = new RegExp(base.replace(/\//g, '\\/') + '([^?\\s:)]+)(?:\\?[^:\\s)]*)?:(\\d+):\\d+');
+  // the outermost model.js line on the stack is where the part is placed (inner ones are helpers like box() or pipe())
+  const SRC_ALL = new RegExp(SRC_RE.source, 'g');
+  const callerSrc = () => { const all = [...String(new Error().stack).matchAll(SRC_ALL)].map(m => `${m[1]}:${m[2]}`);
+    if (!all.length) return null; const outer = all[all.length - 1], via = [...new Set(all.slice(0, -1))].filter(x => x !== outer).map(x => x.split(':').pop());
+    return via.length ? `${outer} (via line ${via.join(', ')})` : outer; };
+  const origAdd = THREE.Object3D.prototype.add;
+  function trackSources(on) {
+    THREE.Object3D.prototype.add = on ? function (...objs) {
+      for (const o of objs) if ((o.isMesh || o.isLine || o.isPoints) && !o.userData.src) o.userData.src = callerSrc();
+      return origAdd.apply(this, objs);
+    } : origAdd;
+  }
+
+  // ---------- building a model from its model.js ----------
+  async function importModel(dir, stamp) {
+    const url = `${base}${dir}/model.js?v=${stamp}`;
+    try { return await import(url); }
+    catch (e) { const where = e instanceof SyntaxError ? await syntaxWhere(url) : null;
+      const err = new Error(where ? where.message : String(e.message || e)); err.where = where ? `${dir}/model.js:${where.line}:${where.col}` : `${dir}/model.js`; throw err; }
+  }
+  // the browser only reports the line of a syntax error to window.onerror, so load it once as a <script>
+  function syntaxWhere(url) { return new Promise(ok => { const u = url + '&check=' + Math.random(), s = document.createElement('script');
+    const done = v => { removeEventListener('error', on); s.remove(); ok(v); };
+    const on = e => { if (e.filename && e.filename.includes('check=')) { e.preventDefault(); done({ line: e.lineno, col: e.colno, message: e.message }); } };
+    addEventListener('error', on); s.type = 'module'; s.onload = () => done(null); s.onerror = () => done(null); s.src = u; document.head.append(s); setTimeout(() => done(null), 3000); }); }
+
+  async function build(dir) {
+    const stamp = Date.now(), t0 = performance.now();
+    const m = { dir, root: new THREE.Group(), layers: new Map(), views: [], controls: [], info: {}, frames: [], warnings: [], items: [], langs: new Set(), clipping: false };
+    trackSources(true);
+    try { await buildInto(m, m.root, dir, stamp, { top: true, params: {} }); } finally { trackSources(false); }
+    m.ms = Math.round(performance.now() - t0); return m;
+  }
+
+  async function buildInto(m, root, dir, stamp, { top, params, labels = top }) {
+    const mod = await importModel(dir, stamp);
+    const fn = mod.default || mod.build;
+    if (typeof fn !== 'function') { const e = new Error('model.js must `export default function build(ctx)`'); e.where = `${dir}/model.js`; throw e; }
+    const text = x => { if (x && typeof x === 'object' && !Array.isArray(x)) Object.keys(x).forEach(k => m.langs.add(k)); return x; };
+    const layerGroups = new Map();
+    const layer = (key, name, { visible = true } = {}) => {
+      if (layerGroups.has(key)) return layerGroups.get(key);
+      const g = new THREE.Group(); g.name = key; g.userData.layer = key; root.add(g); layerGroups.set(key, g);
+      let L = m.layers.get(key); if (!L) m.layers.set(key, L = { key, name: text(name) || { main: 'Model', dims: 'Dimensions' }[key] || key, groups: [], visible });
+      g.visible = L.visible; L.groups.push(g); return g;
+    };
+    // label(text | {en, lv} | lang => text, [x, y, z], { layer, style: 'sm' | 'big' | 'dm' | '', when: () => bool })
+    const label = (txt, pos, { layer: lk = 'main', style = 'sm', when } = {}) => {
+      if (!labels) return null; const e = document.createElement('div'); e.className = 'lb ' + style;
+      const o = new THREE.CSS2DObject(e); o.position.set(...pos); Object.assign(o.userData, { isLabel: true, style, text: text(txt), when });
+      e.textContent = tr(txt); layer(lk).add(o); return o;
+    };
+    const dMat = new THREE.LineBasicMaterial({ color: '#2A5FFF' }), tMat = new THREE.MeshBasicMaterial({ color: '#2A5FFF' });
+    const dim = (a, b, txt, { layer: lk = 'dims', r } = {}) => {
+      if (!labels) return; r = r ?? Math.max(0.002, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * 0.008); const g = layer(lk, lk === 'dims' ? 'Dimensions' : lk);
+      g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([kit.V(...a), kit.V(...b)]), dMat));
+      [a, b].forEach(p => { const s = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), tMat); s.position.set(...p); g.add(s); });
+      label(txt, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], { layer: lk, style: 'dm' });
+    };
+    // controls drawn by the viewer (or an export skin). fn(value) runs once after the build and on every change.
+    const control = c => { if (!top) return { get: () => c.value, set: () => {} };
+      text(c.name); (c.options || []).forEach(o => text(o[1])); m.controls.push(c);
+      return { get: () => c.value, set: v => setControl(c.key, v) }; };
+    const ctx = {
+      THREE, kit, params, layer, label, dim, tr,
+      root,   // the model's own group, for parts that belong to no layer (e.g. a roof that lifts)
+      url: rel => `${base}${dir}/${rel}`,
+      // view(key, name, cameraPosition, target, onGo?) — the first view is the default
+      view: (key, name, pos, target, go) => { if (top) m.views.push({ key, name: text(name), pos, target, go }); },
+      info: o => { if (top) { text(o.title); (o.legend || []).forEach(l => text(l[1])); (o.stats || []).forEach(s => { text(s[0]); text(s[1]); }); Object.assign(m.info, o); } },
+      toggle: (key, name, value, fn) => control({ type: 'toggle', key, name, value: !!value, fn }),
+      choice: (key, name, options, value, fn) => control({ type: 'choice', key, name, options, value: value ?? options[0][0], fn }),
+      slider: (key, name, { min = 0, max = 1, step = 0.1, value, range = false, format } = {}, fn) =>   // range: two handles, value [low, high]
+        control({ type: 'slider', key, name, min, max, step, range, value: value ?? (range ? [min, max] : min), format, fn }),
+      setLayer: (key, on) => { setLayer(key, on); hooks.changed?.(); },
+      layerVisible: key => m.layers.get(key)?.visible ?? false,
+      clipping: (on = true) => { m.clipping = on; },   // allow material.clippingPlanes (section cuts)
+      get lang() { return lang; },
+      warn: msg => m.warnings.push(`${dir}: ${msg}`),
+      onFrame: f => m.frames.push(f),
+      // place a library item: await ctx.place('brake-disc-caliper', { at: [x, y, z], rot: 90, params: {...} })
+      place: async (id, { at = [0, 0, 0], rot = 0, params: p = {}, layer: lk = 'main', labels: lb = false, name } = {}) => {
+        const g = new THREE.Group(); g.name = name || id; g.userData.item = id; g.position.set(...at); g.rotation.y = rot * Math.PI / 180;
+        layer(lk).add(g); m.items.push(id);
+        await buildInto(m, g, `library/items/${id}`, stamp, { top: false, params: p, labels: lb }); return g;
+      },
+      // load a .glb that sits next to model.js (imported CAD/SketchUp geometry)
+      loadGLB: async (rel, { layer: lk = 'main' } = {}) => {
+        const src = callerSrc();
+        const gl = await new Promise((ok, no) => glb.load(`${base}${dir}/${rel}?v=${stamp}`, ok, undefined, e => no(new Error(`could not load ${dir}/${rel}: ${e.message || e}`))));
+        gl.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.userData.src = `${dir}/${rel} · ${o.name || 'mesh'} (loaded at ${src})`; } });
+        layer(lk).add(gl.scene); return gl.scene;
+      },
+      // a 2D plan (DWG/DXF imported by app/importers/dxf.mjs) drawn flat on the ground: the "carpet" to place things on.
+      // rel: its underlay.json; plan x -> x, plan y -> -z; at/rot move it; only/hide pick drawing layers by name.
+      // A picture or PDF (meta.image) lies flat the same way; width (metres) sets its real size.
+      underlay: async (rel, { at = [0, 0, 0], rot = 0, layer: lk = 'plan', name = 'Plan', only, hide = [], opacity = 0.8, lift = 0.004, width } = {}) => {
+        const u = `${base}${dir}/${rel}`, meta = await fetch(`${u}?v=${stamp}`).then(r => { if (!r.ok) throw new Error(`could not load ${dir}/${rel}`); return r.json(); });
+        const g = new THREE.Group(); g.name = 'underlay'; g.userData.underlay = meta.source; g.position.set(at[0], at[1] + lift, at[2]); g.rotation.y = rot * Math.PI / 180;
+        if (meta.image) {
+          const w = width || meta.size_m[0], d = +(w * meta.px[1] / meta.px[0]).toFixed(3);
+          const map = await new THREE.TextureLoader().loadAsync(`${u.replace(/[^/]+$/, meta.image)}?v=${stamp}`); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+          const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map, transparent: true, opacity, depthWrite: false }));
+          pic.position.set(w / 2, 0, -d / 2); pic.name = meta.source; pic.renderOrder = -1; pic.userData.src = `${dir}/${rel} · picture`; g.add(pic);
+          layer(lk, name).add(g); g.userData.meta = { ...meta, size_m: [w, d] }; return g;
+        }
+        const bin = new Float32Array(await fetch(`${u.replace(/\.json$/, '.bin')}?v=${stamp}`).then(r => r.arrayBuffer()));
+        const ink = c => { const k = new THREE.Color(c), hsl = {}; k.getHSL(hsl); return hsl.s < 0.15 ? new THREE.Color('#2b2a28') : k; };   // white/grey CAD lines -> dark ink on the light ground
+        for (const L of meta.layers) {
+          if (only ? !only.includes(L.name) : (!L.visible || hide.includes(L.name))) continue;
+          const pos = new Float32Array(L.segments * 2 * 3);
+          for (let i = 0, j = L.offset * 2; i < L.segments * 2; i++, j += 2) { pos[i * 3] = bin[j]; pos[i * 3 + 2] = -bin[j + 1]; }
+          const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+          const line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: ink(L.color), transparent: true, opacity, depthWrite: false }));
+          line.name = L.name; line.renderOrder = -1; line.userData.src = `${dir}/${rel} · layer ${L.name}`; g.add(line);
+        }
+        layer(lk, name).add(g); g.userData.meta = meta; return g;
+      },
+    };
+    await fn(ctx);
+  }
+
+  function dispose(root) {
+    root.traverse(o => {
+      if (o.isCSS2DObject && o.element?.parentNode) o.element.parentNode.removeChild(o.element);
+      o.geometry?.dispose();
+      (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach(mt => { Object.values(mt).forEach(v => v?.isTexture && v.dispose()); mt.dispose(); });
+    });
+  }
+
+  // ---------- fitting the shared look to the model's size ----------
+  function fit(box) {
+    const s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+    size = Math.max(s.x, s.y, s.z, 0.05);
+    ground.scale.set(size * 60, size * 60, 1); ground.position.set(c.x, Math.min(0, box.min.y) - size * 0.0008, c.z);
+    if (grid) { scene.remove(grid); grid.geometry.dispose(); grid.material.dispose(); }
+    const step = Math.pow(10, Math.floor(Math.log10(size / 3))), n = Math.ceil(size * 4 / step);
+    grid = new THREE.GridHelper(n * step, n, '#646766', '#6c6f6e'); grid.material.transparent = true; grid.material.opacity = .5;
+    grid.position.set(Math.round(c.x / step) * step, ground.position.y + size * 0.0004, Math.round(c.z / step) * step); scene.add(grid);
+    sun.position.set(c.x - size * 0.5, c.y + size * 1.1, c.z + size * 0.85); sun.target.position.copy(c);
+    const r = size * 0.75; Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: size * 0.1, far: size * 4 });
+    const big = size > 20; if (sun.shadow.mapSize.x !== (big ? 4096 : 2048)) { sun.shadow.mapSize.set(big ? 4096 : 2048, big ? 4096 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    sun.shadow.normalBias = size * 0.0004 + 0.001; sun.shadow.camera.updateProjectionMatrix();
+    scene.fog.near = size * 4; scene.fog.far = size * 10;
+    cam.near = size / 500; cam.far = size * 60; cam.updateProjectionMatrix();
+    ctl.minDistance = size * 0.02; ctl.maxDistance = size * 6;
+    return { c, s };
+  }
+  function defaultView(box) {   // front-right, a little above, whole model in frame
+    const c = box.getCenter(new THREE.Vector3()), r = box.getBoundingSphere(new THREE.Sphere()).radius;
+    const d = r / Math.sin(THREE.MathUtils.degToRad(cam.fov) / 2) * 1.05, dir = new THREE.Vector3(0.55, 0.42, 0.72).normalize();
+    return { pos: c.clone().addScaledVector(dir, d).toArray(), target: c.toArray() }; }
+
+  // ---------- public: load / reload ----------
+  async function load(dir, { keepCamera = false } = {}) {
+    const next = await build(dir);   // throws on error; the old model stays on screen
+    // size of the model itself: dimension lines and labels are left out
+    const box = new THREE.Box3(); next.root.updateMatrixWorld(true);
+    next.root.traverse(o => { if (!o.isMesh && !o.isLine) return; for (let p = o; p; p = p.parent) if (p.name === 'dims') return; box.expandByObject(o); });
+    if (box.isEmpty()) box.set(new THREE.Vector3(-.5, 0, -.5), new THREE.Vector3(.5, 1, .5));
+    const old = model;
+    // carry layer and control settings over a reload
+    if (keepCamera && old) {
+      next.layers.forEach((L, k) => { const o = old.layers.get(k); if (o) { L.visible = o.visible; L.groups.forEach(g => g.visible = o.visible); } });
+      next.controls.forEach(c => { const o = old.controls.find(x => x.key === c.key && x.type === c.type); if (o) c.value = o.value; });
+    }
+    // control callbacks run before the swap: if one throws, the last good model stays on screen
+    try { for (const c of next.controls) await c.fn?.(c.value); } catch (e) { dispose(next.root); throw e; }
+    if (old) { scene.remove(old.root); dispose(old.root); }
+    clearSelection();
+    if (!next.langs.has(lang)) lang = next.langs.has('en') || !next.langs.size ? 'en' : [...next.langs][0];
+    model = next; model.box = box; scene.add(model.root);
+    R.localClippingEnabled = model.clipping;
+    fit(box);
+    if (!keepCamera) goView(model.views[0]?.key, true);
+    dirty = true; return report();
+  }
+  function goView(key, instant, { cameraOnly = false } = {}) {   // cameraOnly: pictures move the camera, never the model's state
+    const v = model?.views.find(v => v.key === key) || defaultView(model.box);
+    if (!cameraOnly) { v.go?.(); hooks.changed?.(); }
+    const smooth = !instant && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    ctl.setLookAt(...v.pos, ...v.target, smooth); if (!smooth) ctl.update(0); dirty = true;
+  }
+  function getCamera() { const r = n => Math.round(n * 1000) / 1000;
+    return { pos: ctl.getPosition(new THREE.Vector3()).toArray().map(r), target: ctl.getTarget(new THREE.Vector3()).toArray().map(r) }; }
+  function setCamera(c) { ctl.setLookAt(...c.pos, ...c.target, false); ctl.update(0); dirty = true; }
+  function setLayer(key, on) { const L = model?.layers.get(key); if (!L) return; L.visible = on; L.groups.forEach(g => g.visible = on); dirty = true; }
+  function setLabels(on) { labelsOn = on; dirty = true; }
+  async function setControl(key, value) {
+    const c = model?.controls.find(c => c.key === key); if (!c) return;
+    c.value = c.type === 'slider' ? (c.range ? String(value).split(',').map(Number).sort((a, b) => a - b) : +value) : c.type === 'toggle' ? !!value : value;
+    await c.fn?.(c.value); dirty = true; hooks.changed?.();
+  }
+  function setLang(l) { lang = l; model?.root.traverse(o => { if (o.userData.isLabel) o.element.textContent = tr(o.userData.text); }); dirty = true; hooks.changed?.(); }
+
+  function report() {
+    let tris = 0, meshes = 0; model.root.traverse(o => { if (o.isMesh) { meshes++; const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1); } });
+    const b = model.box, sz = b.getSize(new THREE.Vector3());
+    const r = n => Math.round(n * 1000) / 1000;
+    const warnings = [...model.warnings]; if (tris > 3e6) warnings.push(`${Math.round(tris / 1e6)} M triangles: will be slow, simplify or bake`);
+    return { state: 'ok', path: model.dir, buildMs: model.ms, meshes, triangles: Math.round(tris),
+      size_m: { x: r(sz.x), y: r(sz.y), z: r(sz.z) }, min: b.min.toArray().map(r), max: b.max.toArray().map(r),
+      layers: [...model.layers.values()].map(L => L.key), views: model.views.map(v => v.key),
+      controls: Object.fromEntries(model.controls.map(c => [c.key, c.value])), lang,
+      items: [...new Set(model.items)], warnings, camera: getCamera() };
+  }
+
+  // ---------- picking: what is under a screen point ----------
+  const ray = new THREE.Raycaster();
+  function pick(clientX, clientY) {
+    if (!model) return null;
+    const rc = R.domElement.getBoundingClientRect();
+    ray.setFromCamera({ x: (clientX - rc.left) / rc.width * 2 - 1, y: -(clientY - rc.top) / rc.height * 2 + 1 }, cam);
+    const hits = ray.intersectObject(model.root, true).filter(h => {
+      if (!(h.object.isMesh) || h.object.material?.visible === false) return false;
+      for (let p = h.object; p; p = p.parent) { if (!p.visible || p.name === 'dims') return false; }
+      const mats = Array.isArray(h.object.material) ? h.object.material : [h.object.material];
+      if (mats.some(mt => mt.transparent && mt.opacity < 0.3)) return false;   // see through glass
+      const planes = R.localClippingEnabled ? mats.flatMap(mt => mt.clippingPlanes || []) : [];
+      return planes.every(pl => pl.distanceToPoint(h.point) >= 0);
+    });
+    const h = hits[0]; if (!h) return null;
+    const o = h.object, r = n => Math.round(n * 1000) / 1000;
+    // where it was made: per triangle range for baked meshes, else per mesh
+    let src = o.userData.src, box = new THREE.Box3();
+    const ranges = o.userData.srcRanges;
+    if (ranges && h.faceIndex != null) {
+      const k = ranges.findIndex((x, i) => h.faceIndex >= x[0] && (i === ranges.length - 1 || h.faceIndex < ranges[i + 1][0]));
+      if (k >= 0) { src = ranges[k][1] || src; const a = ranges[k][0], b = k + 1 < ranges.length ? ranges[k + 1][0] : o.geometry.attributes.position.count / 3;
+        const p = o.geometry.attributes.position, v = new THREE.Vector3(); for (let i = a * 3; i < b * 3; i++) box.expandByPoint(v.fromBufferAttribute(p, i)); box.applyMatrix4(o.matrixWorld); }
+    } else if (o.isInstancedMesh && h.instanceId != null) {
+      o.geometry.computeBoundingBox(); const mx = new THREE.Matrix4(); o.getMatrixAt(h.instanceId, mx);
+      box.copy(o.geometry.boundingBox).applyMatrix4(mx).applyMatrix4(o.matrixWorld);
+    } else box.setFromObject(o);
+    let layerKey = null, item = null; const chain = [];
+    for (let p = o; p && p !== model.root; p = p.parent) { if (p.userData.layer && !layerKey) layerKey = p.userData.layer; if (p.userData.item && !item) item = p.userData.item; if (p.name) chain.unshift(p.name); }
+    const mt = Array.isArray(o.material) ? o.material[h.face?.materialIndex ?? 0] : o.material;
+    const n = h.face ? h.face.normal.clone().transformDirection(o.matrixWorld) : null;
+    const bs = box.getSize(new THREE.Vector3());
+    return { src, layer: layerKey, item, path: chain.join(' / '), instance: o.isInstancedMesh ? h.instanceId : undefined,
+      point: h.point.toArray().map(r), normal: n?.toArray().map(r), color: mt?.color ? '#' + mt.color.getHexString() : null,
+      box: { min: box.min.toArray().map(r), max: box.max.toArray().map(r), size: bs.toArray().map(r) }, _box: box };
+  }
+  function mark(sel, add) {
+    if (!add) clearSelection();
+    if (sel?._box) { const h = new THREE.Box3Helper(sel._box.clone().expandByScalar(size * 0.002), new THREE.Color('#ff2d55')); h.material.depthTest = false; h.renderOrder = 999; marks.add(h);
+      const f = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ff2d55', transparent: true, opacity: 0.18, depthTest: false }));   // tinted fill so it reads at any size
+      sel._box.getCenter(f.position); sel._box.getSize(f.scale).addScalar(size * 0.004); f.renderOrder = 998; marks.add(f); }
+    dirty = true;
+  }
+  function clearSelection() { marks.children.slice().forEach(h => { marks.remove(h); h.geometry.dispose(); h.material.dispose(); }); dirty = true; }
+
+  // ---------- picture of the stage, labels included (for thumbnails and for Claude Code) ----------
+  // a picture of a named view as the user would see it (roof lifted etc.), then everything is put back
+  async function snapshotView({ view, width, labels = true } = {}) {
+    const cam = getCamera(), ctl = model.controls.map(c => [c.key, JSON.stringify(c.value)]), lay = [...model.layers].map(([k, L]) => [k, L.visible]);
+    goView(view, true); await new Promise(r => setTimeout(r, 60));
+    const out = snapshot({ width, labels });
+    for (const [k, v] of ctl) { const c = model.controls.find(c => c.key === k); if (c && JSON.stringify(c.value) !== v) { const o = JSON.parse(v); await setControl(k, Array.isArray(o) ? o.join(',') : o); } }
+    for (const [k, on] of lay) setLayer(k, on);
+    setCamera(cam); hooks.changed?.(); return out;
+  }
+  function snapshot({ view, width, labels = true, overlay } = {}) {
+    const saved = getCamera();
+    if (view !== undefined) goView(view, true, { cameraOnly: true });
+    render();
+    const src = R.domElement, k = src.width / el.clientWidth;
+    let out = document.createElement('canvas'); out.width = src.width; out.height = src.height;
+    const c = out.getContext('2d'); c.drawImage(src, 0, 0);
+    if (labels) { const er = el.getBoundingClientRect();
+      labelsEl.querySelectorAll('.lb').forEach(e => { if (e.style.display === 'none') return; const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+        if (r.width === 0 || r.right < er.left || r.left > er.right || r.bottom < er.top || r.top > er.bottom) return;
+        c.fillStyle = cs.backgroundColor; c.beginPath(); c.roundRect((r.left - er.left) * k, (r.top - er.top) * k, r.width * k, r.height * k, 3 * k); c.fill();
+        c.fillStyle = cs.color; c.font = `${cs.fontWeight} ${parseFloat(cs.fontSize) * k}px ${cs.fontFamily}`; c.textBaseline = 'middle';
+        c.fillText(e.textContent, (r.left - er.left + parseFloat(cs.paddingLeft)) * k, (r.top - er.top + r.height / 2) * k); }); }
+    if (overlay) c.drawImage(overlay, 0, 0, out.width, out.height);
+    if (width && width < out.width) { const s = document.createElement('canvas'); s.width = width; s.height = Math.round(out.height * width / out.width);
+      s.getContext('2d').drawImage(out, 0, 0, s.width, s.height); out = s; }
+    if (view !== undefined) setCamera(saved);
+    return out;
+  }
+
+  // ---------- render loop (renders only when something moved) ----------
+  function render() {
+    if (model) model.root.traverse(o => { if (!o.userData.isLabel) return;
+      let vis = labelsOn || o.userData.style === 'dm'; for (let p = o.parent; p && vis; p = p.parent) if (!p.visible) vis = false;
+      if (vis && o.userData.when) { try { vis = !!o.userData.when(); } catch { vis = false; } }
+      o.visible = vis; });
+    R.render(scene, cam); LR.render(scene, cam);
+  }
+  const resize = () => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; R.setSize(w, h); LR.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; };
+  new ResizeObserver(resize).observe(el); resize();
+  let last = performance.now();
+  function tick(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (ctl.update(dt)) dirty = true;
+    if (model?.frames.length) { model.frames = model.frames.filter(f => { try { f(dt, now / 1000); return true; } catch (e) { hooks.frameError?.(e); return false; } }); dirty = true; }
+    if (dirty) { dirty = false; render(); }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  return { load, goView, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, report,
+    get model() { return model; }, get labelsOn() { return labelsOn; }, get lang() { return lang; },
+    set onChanged(f) { hooks.changed = f; }, set onFrameError(f) { hooks.frameError = f; },
+    enableControls(on) { ctl.enabled = on; }, THREE, scene, camera: cam, controls: ctl, renderer: R };
+}
+
+// "file.js:12:5" from an error's stack, for the first frame inside the workspace
+export function whereFrom(e, base = '/ws/') {
+  if (e.where) return e.where;
+  const m = String(e.stack || '').match(new RegExp(base.replace(/\//g, '\\/') + '([^?\\s:)]+)(?:\\?[^:\\s)]*)?:(\\d+):(\\d+)'));
+  return m ? `${m[1]}:${m[2]}:${m[3]}` : '';
+}
