@@ -82,6 +82,8 @@ Or with Homebrew:
 brew install --cask vaiarla/tap/3d-viewainius
 ```
 
+Homebrew asks once whether to trust the tap: answer `y`.
+
 **Updates.** When a newer version is out, it shows next to the version number in the bottom left corner. One click updates through Homebrew, or opens the download page if you installed by hand.
 
 ## What the app does behind your back
