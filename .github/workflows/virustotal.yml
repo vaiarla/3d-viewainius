@@ -1,0 +1,23 @@
+# Scans every published release's .dmg on VirusTotal and appends the report link to the release notes.
+# Needs the repository secret VT_API_KEY (a free VirusTotal API key). The action switches to
+# VirusTotal's large-file upload for files of 32 MB or more, so the ~80 MB .dmg is fine.
+name: VirusTotal
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write # append the report links to the release notes
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: crazy-max/ghaction-virustotal@f1336121fcf007c1be06694d681d6ed959ed2ac4 # v5.1.0
+        with:
+          vt_api_key: ${{ secrets.VT_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          files: \.dmg$
+          update_release_body: true
+          request_rate: 4
