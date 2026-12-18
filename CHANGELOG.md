@@ -1,0 +1,59 @@
+# Changelog
+
+What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
+Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
+
+## 0.2.9 — 2026-12-18
+- Privacy, tightened: tool data that happens to use the names `error` or `model` no longer reaches the app either.
+- Fixed: in a workspace folder with a `"` in its name the plugin could not reach the app at all.
+
+## 0.2.8 — 2026-12-18
+- Privacy: the plugin tells the app only the session, folder, event and model. Your messages and what tools read or wrote no longer travel to the app at all.
+- The Claude button is right in more cases: a turn that starts by itself, Claude changing folder, a session closed without notice, the app restarted under an open session, "usage limit reached" staying readable.
+- "Go to Claude" no longer starts a second Claude Code when one runs where its window cannot be found.
+
+## 0.2.7 — 2026-12-18
+- A beer mug in the app's own style, in the top bar, opens the donation page in your browser.
+
+## 0.2.6 — 2026-12-18
+- After "Connect" or "Reinstall" the setup panel says clearly what to do next: quit Claude Code and press "Go to Claude". An open session keeps the old plugin.
+
+## 0.2.5 — 2026-12-18
+- Fixed: after an update, a Claude Code session that was not restarted could leave the Claude button on "working…" for good. It now clears after a minute and a half.
+
+## 0.2.4 — 2026-12-18
+- The "Claude" button shows what Claude is doing: animated while it works, "waiting for you" when it asked something, the model name, and "usage limit reached" when that stopped it. The unexplained dot on the right is gone.
+- "Go to Claude" button next to Select, Draw and Napkin: brings Claude Code's terminal to the front, or starts it when none is running.
+- No Claude Code yet? The "Claude" panel has an "Install Claude Code" button: it opens Terminal with Anthropic's installer and moves on by itself when done. The texts now say it is the Terminal tool, not the desktop app.
+
+## 0.2.3 — 2026-12-18
+- The two status dots in the top bar say what they mean when you hover over them.
+- "Read me first" and the README explain two questions macOS may ask later: the update check and access to Documents.
+- The README screenshot shows the sample apartment.
+- A new workspace starts with three generic samples: a brake disc with caliper, a toy dinosaur, and a sample two-bedroom apartment project. The branded miner is no longer included.
+
+## 0.2.2 — 2026-12-18
+- A plan with no dimensions: Claude asks for one real length, you mark the wall any way you like (arrow, traced line, dimension line with ticks), it asks for the number if missing, then scales the plan.
+- Arrows and pen strokes drawn with D reach Claude with both ends.
+- Disk image: "Read me first" instructions and a padlock shortcut that opens Privacy & Security, for the first launch of the unsigned app.
+- App icon has light and dark versions (fixed: the prompt vanished on a dark tile, BUG-005).
+- Plugins panel: only LibreDWG and SketchUp remain. A DWG that fails to open: convert with ODA File Converter or print to PDF. Two dead links fixed (BUG-006).
+- New starter item: a generic brake disc with four-piston caliper.
+- Claude's rules: never change the app itself; offer to report a bug on GitHub, only after you say yes.
+
+## 0.2.1 — 2026-12-17
+- Drop DWG, DXF, SKP, STEP or GLB files on the window; plans appear flat on the ground under the model.
+- Plugins panel: readers for closed formats with licence, terms and one-click install.
+- Claude Code plugin (tools, model rules, marks) installed from the new "Claude" setup panel.
+- Workspace folder is separate from the app and chosen in the setup panel.
+- Self-contained release build (`mac/release.sh`) with its own Node.js, and a `.dmg`.
+- Three.js 0.187; project cards get preview pictures; two-handled section slider; new icon and theme.
+- The version number shows at the start of the hint bar; a newer release appears next to it, one click updates (Homebrew) or opens the download page.
+- Napkin (N, third button next to Select and Draw): a sheet floating over the model with five markers and an eraser; Claude gets the sketch with the next message. "Send to Claude" saves it and brings Claude Code's terminal to the front.
+- Drop a picture (PNG, JPG, WebP) or a PDF of a plan: it lies flat on the ground like a drawn plan. "+ New project" tile on the Projects tab starts an empty project to drop things into.
+- The Select / Draw / Napkin bar and the napkin sheet animate when they change.
+- Donate link in the setup panel; README; licence GPL-3.0-or-later (© SHA256, MB).
+- Fixed: SketchUp report sizes had y and z swapped; view screenshots no longer change the user's settings.
+
+## 0.1 — 2026-12-16
+- First working version: live preview, Library and Projects tabs, STEP import, select and draw marks.

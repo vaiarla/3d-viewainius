@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 300 300">
+  <title>3D Viewainius layer: foreground: terminal prompt</title>
+  <polygon points="46,52 104,90 46,128 46,106 72,90 46,74" fill="#2B1B12" stroke="#2B1B12" stroke-width="4" stroke-linejoin="round"/>
+  <rect x="112" y="114" width="52" height="16" rx="4" fill="#2B1B12"/>
+</svg>

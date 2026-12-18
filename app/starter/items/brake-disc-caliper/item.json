@@ -1,0 +1,16 @@
+{
+  "id": "brake-disc-caliper",
+  "name": "Brake disc and caliper",
+  "category": "automotive",
+  "manufacturer": "generic",
+  "model": "330 mm ventilated disc, four-piston fixed caliper",
+  "tags": ["brake", "disc", "caliper", "automotive", "generic"],
+  "dimensions_mm": { "l": 173, "w": 359, "h": 330 },
+  "origin": "centre of the front bottom edge; outboard (wheel) side at z = 0, disc axis along z at x = 0, disc centre 165 mm up; the brake hose is the rearmost part",
+  "source": "Drawn from scratch as a generic part. Overall sizes are typical for a 330 mm front brake: disc 330 x 32 mm, caliper about 242 x 80 x 145 mm.",
+  "notes": [
+    "Not a model of any manufacturer's product; it carries no markings.",
+    "All sizes are typical values, not taken from one datasheet: do not use it to check fitment.",
+    "The caliper sits level with the axle, on the +x side. x = 0 is the axle, not the middle of the item: the caliper reaches 194 mm to +x, the disc 165 mm to -x."
+  ]
+}

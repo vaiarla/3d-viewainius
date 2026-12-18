@@ -1,0 +1,131 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git push * main)",
+      "Bash(git push * main *)",
+      "Bash(git push *:main*)",
+      "Bash(git push *:refs/heads/main*)",
+      "Bash(git push * master*)",
+      "Bash(git push --force*)",
+      "Bash(git push * --force*)",
+      "Bash(git push -f *)",
+      "Bash(git push * -f *)",
+      "Bash(git push * --no-verify*)",
+      "Bash(git commit * --no-verify*)",
+      "Bash(gh pr merge*)"
+    ]
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=$(cat \"$CLAUDE_PROJECT_DIR/.viewainius-dev\" 2>/dev/null | tr -d '[:space:]'); [ -n \"$p\" ] && sh \"$CLAUDE_PROJECT_DIR/claude-plugin/hooks/tell-app.sh\" hook \"$p\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/bin/session-start\""
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=$(cat \"$CLAUDE_PROJECT_DIR/.viewainius-dev\" 2>/dev/null | tr -d '[:space:]'); [ -n \"$p\" ] && sh \"$CLAUDE_PROJECT_DIR/claude-plugin/hooks/tell-app.sh\" event \"$p\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=$(cat \"$CLAUDE_PROJECT_DIR/.viewainius-dev\" 2>/dev/null | tr -d '[:space:]'); [ -n \"$p\" ] && sh \"$CLAUDE_PROJECT_DIR/claude-plugin/hooks/tell-app.sh\" event \"$p\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=$(cat \"$CLAUDE_PROJECT_DIR/.viewainius-dev\" 2>/dev/null | tr -d '[:space:]'); [ -n \"$p\" ] && sh \"$CLAUDE_PROJECT_DIR/claude-plugin/hooks/tell-app.sh\" event \"$p\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=$(cat \"$CLAUDE_PROJECT_DIR/.viewainius-dev\" 2>/dev/null | tr -d '[:space:]'); [ -n \"$p\" ] && sh \"$CLAUDE_PROJECT_DIR/claude-plugin/hooks/tell-app.sh\" event \"$p\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=$(cat \"$CLAUDE_PROJECT_DIR/.viewainius-dev\" 2>/dev/null | tr -d '[:space:]'); [ -n \"$p\" ] && sh \"$CLAUDE_PROJECT_DIR/claude-plugin/hooks/tell-app.sh\" event \"$p\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=$(cat \"$CLAUDE_PROJECT_DIR/.viewainius-dev\" 2>/dev/null | tr -d '[:space:]'); [ -n \"$p\" ] && sh \"$CLAUDE_PROJECT_DIR/claude-plugin/hooks/tell-app.sh\" event \"$p\" || true",
+            "timeout": 5,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=$(cat \"$CLAUDE_PROJECT_DIR/.viewainius-dev\" 2>/dev/null | tr -d '[:space:]'); [ -n \"$p\" ] && sh \"$CLAUDE_PROJECT_DIR/claude-plugin/hooks/tell-app.sh\" event \"$p\" || true",
+            "timeout": 5,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=$(cat \"$CLAUDE_PROJECT_DIR/.viewainius-dev\" 2>/dev/null | tr -d '[:space:]'); [ -n \"$p\" ] && sh \"$CLAUDE_PROJECT_DIR/claude-plugin/hooks/tell-app.sh\" event \"$p\" || true",
+            "timeout": 5,
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

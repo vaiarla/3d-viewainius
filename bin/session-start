@@ -1,0 +1,15 @@
+#!/bin/zsh
+# Claude Code SessionStart hook (.claude/settings.json): makes a fresh clone on any Mac behave like the first one.
+# Switches on the git hooks (they refuse pushes to main and run the checks) and says what is still missing.
+# Always exits 0: it must never stop a session.
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ "$(git -C "$ROOT" config core.hooksPath)" != ".githooks" ]; then
+  git -C "$ROOT" config core.hooksPath .githooks && echo "3D Viewainius: git hooks switched on for this copy (pushes to main are refused, checks run before every push)."
+fi
+# The owner's private notes (devlog, parked ideas, brief) live in a separate private repository beside this folder.
+NOTES="$ROOT/../_project-notes/3d-viewainius"
+if [ -d "$NOTES" ] && [ ! -e "$ROOT/docs/private" ]; then
+  ln -s "../../_project-notes/3d-viewainius" "$ROOT/docs/private" && echo "3D Viewainius: docs/private now points to the private notes."
+fi
+[ -d "$ROOT/app/node_modules" ] || echo "3D Viewainius: packages are not installed on this Mac. Run bin/setup-dev before anything else."
+exit 0

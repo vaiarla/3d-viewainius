@@ -1,0 +1,23 @@
+{
+  "fill-specializations" : [
+    { "value" : { "solid" : "srgb:0.96471,0.92157,0.82745,1.00000" } },
+    { "appearance" : "dark", "value" : { "solid" : "srgb:0.11765,0.07843,0.05098,1.00000" } }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "image-name" : "prompt.svg",
+          "name" : "prompt",
+          "fill-specializations" : [
+            { "appearance" : "dark", "value" : { "solid" : "srgb:0.95686,0.82745,0.36863,1.00000" } }
+          ]
+        },
+        { "image-name" : "stripes.svg", "name" : "stripes" }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    }
+  ],
+  "supported-platforms" : { "squares" : [ "macOS" ] }
+}

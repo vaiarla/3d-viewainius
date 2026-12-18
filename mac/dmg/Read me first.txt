@@ -1,0 +1,61 @@
+3D VIEWAINIUS: SURVIVING THE FIRST LAUNCH
+=========================================
+
+Congratulations, human. You downloaded software from a stranger on the internet.
+macOS has noticed, and it is about to be dramatic about it.
+
+The app is not signed with Apple, because Apple charges a yearly fee for the
+privilege and this app is free. So the first launch takes four steps.
+After that it opens like any other app, and macOS pretends nothing happened.
+
+WHAT YOU NEED
+   A Mac with Apple Silicon (M1 or newer), macOS 13 or later.
+   Claude Code, which needs a paid Claude plan (Pro or Max) or API credits.
+   The free Claude plan does not include it. The app is free; the brain is not.
+   Claude Code is the one that lives in the Terminal, not the Claude desktop
+   app. Don't have it? Click "Claude" in the app, then "Install Claude Code".
+
+
+1. DRAG IT
+   Drag "3D Viewainius" onto the Applications folder in this window.
+   You have done this before. You will be fine.
+
+2. OPEN IT, GET REJECTED
+   Open 3D Viewainius from Applications.
+   macOS announces that it could not verify the app, and offers a large,
+   friendly "Move to Trash" button. That button is a trap.
+   Click "Done".
+
+3. GO OVER ITS HEAD
+   Double-click "Open Privacy & Security" (the padlock in this window).
+   macOS asks whether you really want to open it. You do. Click "Open".
+   If you trust nobody, open System Settings yourself and choose
+   Privacy & Security. Same place, more clicking.
+
+4. SAY "OPEN ANYWAY", TWICE
+   Scroll down to "Security". Next to the line complaining about
+   3D Viewainius, click "Open Anyway".
+   Click "Open Anyway" again, then prove you are you with a password or a
+   fingerprint. macOS needs to hear it twice. It has trust issues.
+
+
+Done. Now click "Claude" in the app to connect Claude Code, and start
+describing things badly.
+
+
+IS IT SAFE?
+A fair question to ask a text file. The app runs only on your Mac, the code
+is open for anyone to read, and nothing about you or your models leaves the
+building:  https://github.com/vaiarla/3d-viewainius
+
+TWO QUESTIONS YOUR MAC MAY ASK LATER
+   "node is connecting to api.github.com" (if you run a firewall):
+   the app asking which version is newest, about twice a day. It sends
+   nothing about you. Allow it or block it; the app works either way.
+
+   "Terminal would like to access files in your Documents folder":
+   your models live in Documents/3D Viewainius, and Claude Code cannot
+   edit what it cannot reach. Say yes, or pick another folder in the app.
+
+If it still worries you, the "Move to Trash" button from step 2 is always
+there for you. No hard feelings. Feelings are not rendered.

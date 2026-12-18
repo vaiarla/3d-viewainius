@@ -1,0 +1,14 @@
+{
+  "name": "viewainius",
+  "description": "Claude Code plugin for the 3D Viewainius macOS app",
+  "owner": {
+    "name": "3D Viewainius"
+  },
+  "plugins": [
+    {
+      "name": "3d-viewainius",
+      "source": "./claude-plugin",
+      "description": "Draw and check 3D models live in the 3D Viewainius app"
+    }
+  ]
+}

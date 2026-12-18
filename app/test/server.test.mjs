@@ -1,0 +1,156 @@
+// The local server, started on its own port with a throw-away workspace:
+// it serves the workspace, refuses other websites, refuses unsafe paths, and answers Claude Code's tools.
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const app = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const PORT = 17733, B = `http://127.0.0.1:${PORT}`;
+const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'viewainius-srv-'));
+let srv;
+// stands in for the releases feed, so the test never touches the internet
+const feed = http.createServer((_, res) => res.end(JSON.stringify({ tag_name: 'v99.0.0' }))).listen(17734, '127.0.0.1');
+const mcp = (method, params) => fetch(`${B}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }).then(r => r.json());
+
+before(async () => {
+  srv = spawn(process.execPath, [path.join(app, 'server.mjs')], { env: { ...process.env, VIEWER_PORT: String(PORT), VIEWAINIUS_UNCONFIRMED_MS: '300', VIEWAINIUS_WORKSPACE: ws, VIEWAINIUS_RELEASES_API: 'http://127.0.0.1:17734/' }, stdio: 'ignore' });
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(`${B}/api/info`)).ok) return; } catch {} await new Promise(r => setTimeout(r, 100)); }
+  throw new Error('server did not start');
+});
+after(() => { srv?.kill(); feed.close(); fs.rmSync(ws, { recursive: true, force: true }); });
+
+test('lists the starter library of a new workspace', async () => {
+  const l = await fetch(`${B}/api/list`).then(r => r.json());
+  assert.ok(l.items.length >= 1 && l.items[0].hasModel);
+  assert.match((await fetch(`${B}/api/info`).then(r => r.json())).version, /^\d+\.\d+/, 'the app knows its version');
+  assert.equal((await fetch(`${B}/api/setup`).then(r => r.json())).claudeInstall, 'curl -fsSL https://claude.ai/install.sh | bash', 'the setup panel shows the installer command it would run');
+});
+test('refuses other websites and other local servers', async () => {
+  const code = h => fetch(`${B}/api/list`, { headers: h }).then(r => r.status);
+  assert.equal(await code({ origin: 'https://evil.example' }), 403);
+  assert.equal(await code({ origin: 'http://localhost:5173' }), 403);
+  assert.equal(await code({ 'sec-fetch-site': 'cross-site' }), 403);
+  assert.equal(await code({ 'sec-fetch-site': 'same-site' }), 403);
+  assert.equal(await code({ origin: B, 'sec-fetch-site': 'same-origin' }), 200);
+  assert.equal(await code({}), 200);
+});
+test('refuses unsafe paths', async () => {
+  assert.equal((await fetch(`${B}/api/delete?path=library/items/..`)).status, 400);
+  assert.ok(fs.existsSync(path.join(ws, 'library')), 'the library is still there');
+  for (const p of ['/', os.homedir(), 'relative/folder'])
+    assert.equal((await fetch(`${B}/api/setup/workspace?path=${encodeURIComponent(p)}`, { method: 'POST' })).status, 400, p);
+});
+test('Claude tools: initialize, list, workspace', async () => {
+  assert.equal((await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })).result.serverInfo.name, '3d-viewainius');
+  const names = (await mcp('tools/list')).result.tools.map(t => t.name);
+  for (const n of ['workspace', 'open', 'status', 'screenshot', 'marks', 'import']) assert.ok(names.includes(n), n);
+  const w = JSON.parse((await mcp('tools/call', { name: 'workspace', arguments: {} })).result.content[0].text);
+  assert.ok(w.items.length >= 1 && w.workspace);
+  assert.equal((await mcp('tools/call', { name: 'nope', arguments: {} })).error.code, -32602);
+});
+test('prompt hook stays silent for sessions outside the workspace', async () => {
+  const r = await fetch(`${B}/api/hook`, { method: 'POST', body: JSON.stringify({ cwd: os.tmpdir() }) });
+  assert.equal(await r.text(), '');
+});
+test('update check: reports a newer release', async () => {
+  const u = await fetch(`${B}/api/update`).then(r => r.json());
+  assert.equal(u.latest, '99.0.0'); assert.equal(u.available, true);
+  assert.match(u.page, /^https:\/\/github\.com\//);
+});
+test('napkin sketch: told to Claude once per change, gone after clear', async () => {
+  const post = (route, body) => fetch(`${B}${route}`, { method: 'POST', body });
+  const hook = () => fetch(`${B}/api/hook`, { method: 'POST', body: JSON.stringify({ cwd: ws }) }).then(r => r.text());
+  await post('/api/napkin.png', Buffer.from('not really a picture'));
+  await post('/api/napkin', JSON.stringify({ path: 'projects/x', at: '2026-01-01T00:00:00Z', strokes: [{ points: [{ x: 1, y: 1 }] }] }));
+  const first = await hook();
+  assert.match(first, /napkin sketch/); assert.ok(first.includes(path.join(fs.realpathSync(ws), '.viewer', 'napkin.png')) || first.includes(path.join(ws, '.viewer', 'napkin.png')), 'names the picture with its full path');
+  assert.equal(await hook(), '', 'the same sketch is not told twice');
+  await post('/api/napkin', JSON.stringify({ at: '2026-01-01T00:00:05Z', strokes: [{ points: [{ x: 2, y: 2 }] }] }));
+  assert.match(await hook(), /napkin sketch/, 'a changed sketch is told again');
+  await post('/api/napkin/clear');
+  assert.deepEqual(await fetch(`${B}/api/napkin`).then(r => r.json()), {});
+});
+test('a drawn arrow reaches Claude with both ends and its length', async () => {
+  await fetch(`${B}/api/annotation`, { method: 'POST', body: JSON.stringify({ path: 'projects/x', at: '2026-01-01T00:00:00Z', camera: {}, selected: [],
+    marks: [{ n: 1, type: 'arrow', hits: [], span: [[0, 0, 0], [3, 0, -4]] }, { n: 2, type: 'pen', hits: [], span: [[0, 0, 0], [0, 0, 2]] }] }) });
+  const told = await fetch(`${B}/api/hook`, { method: 'POST', body: JSON.stringify({ cwd: ws }) }).then(r => r.text());
+  assert.match(told, /the arrow runs from \[0,0,0\] to \[3,0,-4\] m: 5\.000 m long/);
+  assert.match(told, /the stroke runs from \[0,0,0\] to \[0,0,2\] m: 2\.000 m long/, 'a pen stroke traced along a wall measures too');
+  await fetch(`${B}/api/annotation`, { method: 'DELETE' });
+});
+
+test('Claude activity: working, waiting, finished, usage limit; other folders are ignored', async () => {
+  const ev = (name, more = {}) => fetch(`${B}/api/claude/event`, { method: 'POST', body: JSON.stringify({ session_id: 's1', cwd: ws, hook_event_name: name, ...more }) });
+  const now = () => fetch(`${B}/api/claude/state`).then(r => r.json());
+  await ev('SessionEnd', { session_id: 'session' });   // the earlier tests sent prompts without a session id: close that one
+  await ev('SessionStart', { model: 'claude-opus-5' });
+  assert.deepEqual(await now(), { state: 'idle', model: 'claude-opus-5', error: null });
+  await fetch(`${B}/api/hook`, { method: 'POST', body: JSON.stringify({ session_id: 's1', cwd: ws }) });
+  assert.equal((await now()).state, 'working', 'a sent message means working');
+  await ev('PostToolUse'); assert.equal((await now()).state, 'working', 'a finished tool does not change working');
+  await ev('PermissionRequest'); assert.equal((await now()).state, 'waiting');
+  await ev('PostToolUse'); assert.equal((await now()).state, 'working', 'answered: back to work');
+  await ev('Stop'); await ev('PostToolUse'); assert.equal((await now()).state, 'idle', 'a late tool report does not undo finished');
+  await ev('StopFailure', { error: 'rate_limit' });
+  assert.deepEqual(await now(), { state: 'error', model: 'claude-opus-5', error: 'rate_limit' });
+  await fetch(`${B}/api/claude/event`, { method: 'POST', body: JSON.stringify({ session_id: 's2', cwd: '/somewhere/else', hook_event_name: 'PermissionRequest' }) });
+  assert.equal((await now()).state, 'error', 'a session in another folder is not ours');
+  await ev('SessionStart'); assert.equal((await now()).error, 'rate_limit', 'the reason for the stop survives later events');
+  await ev('Stop', { cwd: '/somewhere/else' }); assert.equal((await now()).state, 'idle', 'a session we follow stays ours after Claude changed folder');
+  await ev('SessionEnd'); assert.equal((await now()).state, 'none');
+  await ev('PostToolUse', { session_id: 'bg', model: 'haiku' });
+  assert.deepEqual(await now(), { state: 'working', model: null, error: null }, 'a turn that started without a typed message; a tool setting is not the model');
+  await ev('SessionEnd', { session_id: 'bg' });
+  // a session still on the older plugin says "message sent" and nothing after: its "working" must not stick
+  // ...while a session on the current plugin keeps "working" for as long as it takes
+  await fetch(`${B}/api/hook`, { method: 'POST', body: JSON.stringify({ session_id: 'old', cwd: ws }) });
+  await fetch(`${B}/api/hook?v=2`, { method: 'POST', body: JSON.stringify({ session_id: 'new', cwd: ws }) });   // the current plugin says so, also when the app was restarted under it
+  assert.equal((await now()).state, 'working');
+  await new Promise(r => setTimeout(r, 900));
+  assert.deepEqual(await now(), { state: 'working', model: null, error: null }, 'the session on the current plugin is still working');
+  await ev('SessionEnd', { session_id: 'new' });
+  assert.equal((await now()).state, 'none', 'the unconfirmed one was dropped');
+});
+
+test('the plugin hook script passes on only what the app needs', async () => {
+  const http = await import('node:http'), { execFile } = await import('node:child_process');
+  let got = ''; const cap = http.createServer((req, res) => { req.on('data', d => got += d); req.on('end', () => res.end()); });
+  await new Promise(r => cap.listen(0, '127.0.0.1', r));
+  const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'claude-plugin', 'hooks', 'tell-app.sh');
+  // fields in the order Claude Code sends them; a folder name with a quote in it; tool data that uses the same key names
+  const input = JSON.stringify({ session_id: 'abc', transcript_path: '/t', cwd: '/some "3D" folder/x', model: 'claude-opus-5', hook_event_name: 'PostToolUse', tool_name: 'Read',
+    tool_input: { file_path: '/secret/.env', model: 'nested' }, tool_response: { error: 'access denied for /secret.txt', text: 'PASSWORD=hunter2' }, tool_use_id: 't1', prompt: 'my private words' });
+  await new Promise((ok, no) => { const c = execFile('sh', [script, 'event', String(cap.address().port)], e => e ? no(e) : ok()); c.stdin.end(input); });
+  cap.close();
+  assert.deepEqual(JSON.parse(got), { session_id: 'abc', cwd: '/some "3D" folder/x', model: 'claude-opus-5', hook_event_name: 'PostToolUse' });
+  got = ''; const failed = JSON.stringify({ session_id: 'abc', cwd: '/w', hook_event_name: 'StopFailure', error: 'rate_limit', error_details: '429 secret detail', last_assistant_message: 'API Error' });
+  await new Promise(r => cap.listen(0, '127.0.0.1', r));
+  await new Promise((ok, no) => { const c = execFile('sh', [script, 'event', String(cap.address().port)], e => e ? no(e) : ok()); c.stdin.end(failed); });
+  cap.close();
+  assert.deepEqual(JSON.parse(got), { session_id: 'abc', cwd: '/w', hook_event_name: 'StopFailure', error: 'rate_limit' }, 'the reason for a stop still arrives');
+});
+
+test('new empty project, then a dropped picture becomes its plan', async () => {
+  const { path: dir } = await fetch(`${B}/api/project/new`, { method: 'POST' }).then(r => r.json());
+  assert.match(dir, /^projects\/new-project/);
+  const model = path.join(ws, dir, 'model.js'), empty = fs.readFileSync(model, 'utf8');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAC0lEQVR4nGNgQAcAABIAAUqLuQwAAAAASUVORK5CYII=', 'base64');   // 2 x 1 px
+  const r = await fetch(`${B}/api/import?name=Sketch.png&target=${dir}`, { method: 'POST', body: png }).then(r => r.json());
+  assert.equal(r.path, dir); assert.equal(r.shown, true);
+  const meta = JSON.parse(fs.readFileSync(path.join(ws, dir, 'imports/sketch/underlay.json'), 'utf8'));
+  assert.deepEqual(meta.px, [2, 1]); assert.deepEqual(meta.size_m, [10, 5]); assert.equal(meta.scale, 'assumed');
+  assert.notEqual(fs.readFileSync(model, 'utf8'), empty, 'the empty model was replaced by one that shows the picture');
+  assert.match(fs.readFileSync(model, 'utf8'), /underlay\('imports\/sketch\/underlay\.json'\)/);
+  // a second drop must not overwrite a model that is no longer the empty starter
+  const now = fs.readFileSync(model, 'utf8');
+  const r2 = await fetch(`${B}/api/import?name=Other.png&target=${dir}`, { method: 'POST', body: png }).then(r => r.json());
+  assert.equal(r2.shown, false); assert.equal(fs.readFileSync(model, 'utf8'), now);
+  const bad = await fetch(`${B}/api/import?name=Broken.png&target=${dir}`, { method: 'POST', body: Buffer.from('nope') });
+  assert.equal(bad.status, 422);
+});

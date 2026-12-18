@@ -1,0 +1,7 @@
+#!/bin/zsh
+# Once after cloning: install packages and switch on the git hooks.
+set -e
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+(cd "$ROOT/app" && npm install)
+git -C "$ROOT" config core.hooksPath .githooks
+echo "ready: ./mac/build.sh builds the development app, bin/ci runs the checks"

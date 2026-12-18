@@ -1,0 +1,15 @@
+{
+  "id": "toy-dinosaur",
+  "name": "Toy dinosaur",
+  "category": "toy",
+  "manufacturer": "generic",
+  "model": "soft long-neck dinosaur",
+  "tags": ["toy", "dinosaur", "children", "generic"],
+  "dimensions_mm": { "l": 133, "w": 351, "h": 277 },
+  "origin": "centre of the front bottom edge; the dinosaur stands side-on with its head towards -x, the near side at z = 0",
+  "source": "Drawn from scratch as a generic toy. Sizes are made up for a large soft toy; they come from no product.",
+  "notes": [
+    "Not a model of any manufacturer's toy.",
+    "The body is one fused skin; belly and spots are painted on it."
+  ]
+}
