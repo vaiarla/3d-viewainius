@@ -17,6 +17,7 @@ Background and goals: `docs/private/brief.md` (the owner's private notes, not pa
 | `app/platform.mjs` | **All Mac-only knowledge of the server** (where tools are installed, Finder, Terminal). Other platforms replace this file |
 | `app/starter/` | What a new workspace starts with: library items (`items/`) and a sample project (`projects/`). All generic, no brands |
 | `app/test/`, `bin/ci`, `.githooks/`, `.github/workflows/ci.yml` | Tests and the checks (see How we work) |
+| `.github/workflows/virustotal.yml` | Scans each published release's .dmg on VirusTotal and links the report in the release notes |
 | `docs/` | `inventory.md` (what exists: read before building), `bugs.md`, `decisions/`. `docs/private/` (not in the repository; a link to the owner's private notes): `devlog.md`, `future.md` (parked ideas), `audits/`, `brief.md` |
 | `assets/icon/` | App icon package from the owner (light + dark). **Don't edit these files**; its README says which file goes where |
 | `mac/` | Swift shell (`main.swift`); `build.sh` builds the development app `3D Viewainius.app` (not committed), `release.sh` the self-contained app and .dmg in `dist/` |
@@ -117,7 +118,7 @@ After each change: run `status`, and if it reports an error, fix it before going
 
 1. Bump `VERSION` (and `claude-plugin/.claude-plugin/plugin.json` `version` when the plugin changed: installed plugins only update on a new version).
 2. `./mac/release.sh`: builds `dist/3D Viewainius.app` (self-contained: bundled Node.js, app code, plugin; Apple Silicon) and `dist/3D-Viewainius-<v>.dmg`, and updates `packaging/homebrew/3d-viewainius.rb`.
-3. Publishing (each step needs the owner's yes): a GitHub release tagged `v<version>` with the .dmg (`gh release create`), then the cask copied to `vaiarla/homebrew-tap` (`Casks/3d-viewainius.rb`) through a pull request there; check it first with `brew style` and `brew audit --online` (Homebrew 7 loads a third-party tap only when trusted: test with `XDG_CONFIG_HOME` set to a scratch folder so the owner's trust settings stay untouched). Then deploy the website (`viewainius.com`, outside this repo). Not signed or notarized yet (needs an Apple Developer account), so users confirm once in Privacy & Security.
+3. Publishing (each step needs the owner's yes): a GitHub release tagged `v<version>` with the .dmg (`gh release create`); the VirusTotal job (`.github/workflows/virustotal.yml`, secret `VT_API_KEY`) then scans it and appends the report link to the notes: check it ran. Then the cask copied to `vaiarla/homebrew-tap` (`Casks/3d-viewainius.rb`) through a pull request there; check it first with `brew style` and `brew audit --online` (Homebrew 7 loads a third-party tap only when trusted: test with `XDG_CONFIG_HOME` set to a scratch folder so the owner's trust settings stay untouched). Then the website (repo `vaiarla/viewainius-website`): version number in `index.html` and `llms.txt`, deploy. Not signed or notarized yet (needs an Apple Developer account), so users confirm once in Privacy & Security.
 4. Donate link: `DONATE_URL` in `app/paths.mjs`; the setup panel and `README.md` show it.
 5. Updates: the app reads the newest GitHub release (`RELEASES_API` in `app/paths.mjs`) and shows it next to the version. The release tag must be the version (`v0.3.0`). Tested against a stand-in feed only until the first release exists.
 
