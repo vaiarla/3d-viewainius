@@ -50,3 +50,22 @@ Status: FIXED 2026-12-18 · Severity: low · Found: 2026-12-18
 - **Cause:** such a session still runs the older plugin, which reports "a message was sent" (`/api/hook`, without `v=2`) and never "finished". `claudeEvent()` in `app/server.mjs` kept that "working" for as long as the session lived.
 - **Fix:** removes the symptom, not the cause: `claudeNow()` drops a "working" that no newer event has confirmed after 90 seconds. On such a session the star now stops early during a long turn. The cause goes away when Claude Code is restarted after "Reinstall".
 - **Test:** `Claude activity: …` in `app/test/server.test.mjs` (fails when the expiry line is removed; also checks that a confirmed session keeps "working").
+
+## BUG-008 — "Waiting for you" ends too early or too late
+Status: OPEN · Severity: low · Found: 2026-12-18 (code review)
+- **Symptom:** the Claude button leaves "waiting for you" while a permission question is still open (another tool finished meanwhile), or keeps it after an approved command failed, or until an approved long command finishes.
+- **Cause:** `claudeEvent()` in `app/server.mjs` ends a wait on any `PostToolUse`. Claude Code's `PermissionRequest` carries no tool call id to match, no hook reports the answer, and a failed tool sends `PostToolUseFailure`, which the plugin does not hook.
+- **Why open:** the button is a hint, nothing is lost. A fix needs `PostToolUseFailure` hooked and a better end-of-wait signal.
+
+## BUG-009 — The Claude button can show a session that is gone
+Status: OPEN · Severity: low · Found: 2026-12-18 (code review)
+- **Symptom:** with two Claude Code sessions in one workspace, closing one without a proper exit can leave "working…" on, or drop the live session's state; a tool report arriving after a session ended can bring it back as "working…".
+- **Cause:** the 20-second sweep in `app/server.mjs` compares only the number of sessions followed with the number of `claude` processes found, and `claudeEvent()` accepts a late `PostToolUse` for a session it no longer knows.
+- **Why open:** needs two sessions in one workspace and an unclean exit; with one session the sweep clears it within 20 seconds. A fix would match sessions to process ids.
+
+## BUG-010 — The plugin's hook script could pass on tool data, and failed in a folder with a quote in its name
+Status: FIXED 2026-12-18 · Severity: medium · Found: 2026-12-18 (code review)
+- **Symptom:** a tool input or result holding a key named `error`, `model` or `tool_use_id` reached the app; in a workspace whose path contains `"` nothing reached the app at all (no marks, no napkin, no button state).
+- **Cause:** `claude-plugin/hooks/tell-app.sh` picked its fields anywhere in the hook's input and stopped at the first `"` inside a value.
+- **Fix:** the input is cut at the first field that holds a message or tool data before the five fields are picked; values may hold escaped characters.
+- **Test:** `the plugin hook script passes on only what the app needs` in `app/test/server.test.mjs`.

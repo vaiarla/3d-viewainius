@@ -94,7 +94,7 @@ function claudeEvent(e, full = true) {
     let state = HOOK_STATE[ev];
     if (ev === 'SessionStart') state = prev?.state || 'idle';   // also sent after a compaction, in the middle of work
     if (ev === 'PostToolUse') {
-      if (prev?.state === 'waiting') state = !prev.ask || !e.tool_use_id || prev.ask === e.tool_use_id ? 'working' : 'waiting';   // only the tool that asked ends the wait
+      if (prev?.state === 'waiting') state = !prev.ask || !e.tool_use_id || prev.ask === e.tool_use_id ? 'working' : 'waiting';   // only the tool that asked would end the wait, but Claude Code gives no ids to compare today, so any finished tool does (BUG-008)
       else if (prev && prev.state !== 'working' && now - prev.stopped < LATE_MS) state = prev.state;
       else state = 'working';   // also a turn that started without a typed message (a background task finished)
     }

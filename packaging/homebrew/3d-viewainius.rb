@@ -2,8 +2,8 @@
 # Users then run: brew install --cask vaiarla/tap/3d-viewainius
 # Needs a public download: a GitHub release of a public repo with the .dmg from mac/release.sh.
 cask "3d-viewainius" do
-  version "0.2.8"
-  sha256 "002971949f84bc198ca60f842396abb6121af0f53c721f1e92690ba0077e70c0"
+  version "0.2.9"
+  sha256 "76da1b7af760326de3045271642beccc4ab6be963cfdebfc051a62692a56d820"
 
   url "https://github.com/vaiarla/3d-viewainius/releases/download/v#{version}/3D-Viewainius-#{version}.dmg"
   name "3D Viewainius"

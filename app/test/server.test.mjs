@@ -123,10 +123,17 @@ test('the plugin hook script passes on only what the app needs', async () => {
   let got = ''; const cap = http.createServer((req, res) => { req.on('data', d => got += d); req.on('end', () => res.end()); });
   await new Promise(r => cap.listen(0, '127.0.0.1', r));
   const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'claude-plugin', 'hooks', 'tell-app.sh');
-  const input = JSON.stringify({ session_id: 'abc', cwd: '/some folder/x', hook_event_name: 'PostToolUse', tool_input: { file_path: '/secret/.env' }, tool_response: 'PASSWORD=hunter2', prompt: 'my private words', model: 'claude-opus-5', tool_use_id: 't1' });
+  // fields in the order Claude Code sends them; a folder name with a quote in it; tool data that uses the same key names
+  const input = JSON.stringify({ session_id: 'abc', transcript_path: '/t', cwd: '/some "3D" folder/x', model: 'claude-opus-5', hook_event_name: 'PostToolUse', tool_name: 'Read',
+    tool_input: { file_path: '/secret/.env', model: 'nested' }, tool_response: { error: 'access denied for /secret.txt', text: 'PASSWORD=hunter2' }, tool_use_id: 't1', prompt: 'my private words' });
   await new Promise((ok, no) => { const c = execFile('sh', [script, 'event', String(cap.address().port)], e => e ? no(e) : ok()); c.stdin.end(input); });
   cap.close();
-  assert.deepEqual(JSON.parse(got), { session_id: 'abc', cwd: '/some folder/x', hook_event_name: 'PostToolUse', model: 'claude-opus-5', tool_use_id: 't1' });
+  assert.deepEqual(JSON.parse(got), { session_id: 'abc', cwd: '/some "3D" folder/x', model: 'claude-opus-5', hook_event_name: 'PostToolUse' });
+  got = ''; const failed = JSON.stringify({ session_id: 'abc', cwd: '/w', hook_event_name: 'StopFailure', error: 'rate_limit', error_details: '429 secret detail', last_assistant_message: 'API Error' });
+  await new Promise(r => cap.listen(0, '127.0.0.1', r));
+  await new Promise((ok, no) => { const c = execFile('sh', [script, 'event', String(cap.address().port)], e => e ? no(e) : ok()); c.stdin.end(failed); });
+  cap.close();
+  assert.deepEqual(JSON.parse(got), { session_id: 'abc', cwd: '/w', hook_event_name: 'StopFailure', error: 'rate_limit' }, 'the reason for a stop still arrives');
 });
 
 test('new empty project, then a dropped picture becomes its plan', async () => {

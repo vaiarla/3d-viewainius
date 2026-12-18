@@ -3,6 +3,10 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.9 — 2026-12-18
+- Privacy, tightened: tool data that happens to use the names `error` or `model` no longer reaches the app either.
+- Fixed: in a workspace folder with a `"` in its name the plugin could not reach the app at all.
+
 ## 0.2.8 — 2026-12-18
 - Privacy: the plugin tells the app only the session, folder, event and model. Your messages and what tools read or wrote no longer travel to the app at all.
 - The Claude button is right in more cases: a turn that starts by itself, Claude changing folder, a session closed without notice, the app restarted under an open session, "usage limit reached" staying readable.
