@@ -42,7 +42,7 @@ cat > "$APP/Contents/Info.plist" <<PL
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>3D Viewainius</string>
 <key>CFBundleDisplayName</key><string>3D Viewainius</string>
-<key>CFBundleIdentifier</key><string>tech.goldingen.3dviewainius</string>
+<key>CFBundleIdentifier</key><string>com.viewainius.app</string>
 <key>CFBundleExecutable</key><string>3DViewainius</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>

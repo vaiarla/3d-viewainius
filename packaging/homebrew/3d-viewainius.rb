@@ -17,7 +17,11 @@ cask "3d-viewainius" do
 
   zap trash: [
     "~/Library/Application Support/3D Viewainius",
+    "~/Library/Caches/com.viewainius.app",
+    "~/Library/HTTPStorages/com.viewainius.app",
     "~/Library/Logs/3D Viewainius",
+    "~/Library/Preferences/com.viewainius.app.plist",
+    "~/Library/WebKit/com.viewainius.app",
   ]
 
   # not notarized yet: macOS asks once on first launch
