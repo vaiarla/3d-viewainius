@@ -52,16 +52,18 @@ Status: FIXED 2026-12-18 · Severity: low · Found: 2026-12-18
 - **Test:** `Claude activity: …` in `app/test/server.test.mjs` (fails when the expiry line is removed; also checks that a confirmed session keeps "working").
 
 ## BUG-008 — "Waiting for you" ends too early or too late
-Status: OPEN · Severity: low · Found: 2026-12-18 (code review)
+Status: OPEN (narrowed 2026-12-21) · Severity: low · Found: 2026-12-18 (code review)
 - **Symptom:** the Claude button leaves "waiting for you" while a permission question is still open (another tool finished meanwhile), or keeps it after an approved command failed, or until an approved long command finishes.
-- **Cause:** `claudeEvent()` in `app/server.mjs` ends a wait on any `PostToolUse`. Claude Code's `PermissionRequest` carries no tool call id to match, no hook reports the answer, and a failed tool sends `PostToolUseFailure`, which the plugin does not hook.
-- **Why open:** the button is a hint, nothing is lost. A fix needs `PostToolUseFailure` hooked and a better end-of-wait signal.
+- **Cause:** `claudeEvent()` in `app/server.mjs` ends a wait on any `PostToolUse`. Claude Code's `PermissionRequest` carries no tool call id to match, no hook reports the answer, and a failed tool sends `PostToolUseFailure`, which the - **Narrowed (2026-12-21):** the plugin now sends the tool's name and hooks `PostToolUseFailure`. A wait ends only when a tool of the same name as the one that asked finishes or fails, so another tool finishing no longer ends it, and an approved command that fails ends it. Test: `Claude activity: working, waiting, finished, usage limit; other folders are ignored` in `app/test/server.test.mjs`.
+- **Narrowed (2026-12-21):** the plugin now sends the tool's name and hooks `PostToolUseFailure`. A wait ends only when a tool of the same name as the one that asked finishes or fails, so another tool finishing no longer ends it, and an approved command that fails ends it. Test: `Claude activity: working, waiting, finished, usage limit; other folders are ignored` in `app/test/server.test.mjs`.
+- **Still open:** Claude Code gives the question no call id (documented: `PermissionRequest` has `tool_name` but no `tool_use_id`) and no hook reports the answer. So another call of the same tool can still end a wait, and after a denied question the button says "waiting" until a tool of that name finishes or the turn ends. That error is the safer one: a wrong "waiting" costs a look; a wrong "working" hides a question Claude is stuck on.
 
 ## BUG-009 — The Claude button can show a session that is gone
-Status: OPEN · Severity: low · Found: 2026-12-18 (code review)
+Status: FIXED 2026-12-21 · Severity: low · Found: 2026-12-18 (code review)
 - **Symptom:** with two Claude Code sessions in one workspace, closing one without a proper exit can leave "working…" on, or drop the live session's state; a tool report arriving after a session ended can bring it back as "working…".
-- **Cause:** the 20-second sweep in `app/server.mjs` compares only the number of sessions followed with the number of `claude` processes found, and `claudeEvent()` accepts a late `PostToolUse` for a session it no longer knows.
-- **Why open:** needs two sessions in one workspace and an unclean exit; with one session the sweep clears it within 20 seconds. A fix would match sessions to process ids.
+- **Cause:** the 20-second sweep in `app/server.mjs` compares only the number of sessions followed with the number of `claude` processes found, and `claudeEvent()` accepts a late `PostToolUse` for a session it no lo- **Fix:** the plugin's hook script finds its Claude Code process (it walks up the parent processes to the one named `claude`) and sends its id. The app drops a session as soon as that process is gone, checked every time the button's state is read. A tool report for a session that ended is ignored for 10 minutes, unless the session starts again. Sessions on an older plugin (no process id) keep the old count-based sweep.
+- **Fix:** the plugin's hook script finds its Claude Code process (it walks up the parent processes to the one named `claude`) and sends its id. The app drops a session as soon as that process is gone, checked every time the button's state is read. A tool report for a session that ended is ignored for 10 minutes, unless the session starts again. Sessions on an older plugin (no process id) keep the old count-based sweep.
+- **Test:** `Claude activity: ...` (a session whose process is gone is not shown; a tool report after the end does not bring it back) and `the plugin hook script passes on only what the app needs` (the id is a number) in `app/test/server.test.mjs`.
 
 ## BUG-010 — The plugin's hook script could pass on tool data, and failed in a folder with a quote in its name
 Status: FIXED 2026-12-18 · Severity: medium · Found: 2026-12-18 (code review)
@@ -71,13 +73,15 @@ Status: FIXED 2026-12-18 · Severity: medium · Found: 2026-12-18 (code review)
 - **Test:** `the plugin hook script passes on only what the app needs` in `app/test/server.test.mjs`.
 
 ## BUG-011 — A model's own setLayer() during its build changes the previous model, not the new one
-Status: OPEN · Severity: medium · Found: 2026-12-21 (testing the control cards)
+Status: FIXED 2026-12-21 · Severity: medium · Found: 2026-12-21 (testing the control cards)
 - **Symptom:** a model that hides a layer while it builds (`setLayer('plan_gf', false)` at the end of `build`) shows that layer anyway on a fresh start; on a reload it can look right only because the previous model got the change and its layer state was carried over.
 - **Cause:** `ctx.setLayer` in `app/viewer/stage.js` calls the stage's `setLayer()`, which looks the key up in the model on screen (`model`), not in the one being built (`m`).
-- **Why open:** found while building the control cards; a separate change (rule 7). The workaround in a model is `layer(key, name, { visible: false })`.
+- **Fix:** `ctx.setLayer` passes the model being built (`m`) to the stage's `setLayer()`. A reload still keeps the layers the user switched.
+- **Test:** `a model's setLayer() changes the model being built, not the one on screen (BUG-011)` in `app/test/contract.test.mjs` (reads the code: the viewer needs a browser). Checked in headless Chrome: a fresh start of the Avola project hides its plans and Sub 4.
 
 ## BUG-012 — Every drag on the model starts with a raycast of the whole model
-Status: OPEN · Severity: low · Found: 2026-12-21 (code review of turning around the spot under the mouse)
+Status: FIXED 2026-12-21 · Severity: low · Found: 2026-12-21 (code review of turning around the spot under the mouse)
 - **Symptom:** on a very large model (an imported STEP near the 500 k triangle budget, or more) the start of each turn may lag by tens of milliseconds.
 - **Cause:** `hitAt()` in `app/viewer/stage.js` runs on every left mouse-down to find the turning point, and Three's raycaster tests every triangle (no acceleration structure).
-- **Why open:** the models in use (up to about 45 k triangles) turn without a noticeable delay. A fix would add a BVH (`three-mesh-bvh`, maintained, MIT) or raycast only large models' bounding boxes.
+- **Fix:** meshes of 20 000 triangles or more get a BVH (`three-mesh-bvh` 0.10.1, MIT) right after the model is on screen (`speedUpPicking()` in `stage.js`). Measured in headless Chrome on a 998 000-triangle mesh: a pick took 31.6 ms before, 0.22 ms after; making the BVH takes 164 ms once per load.
+- **Test:** `large meshes get a BVH after loading, from a pinned three-mesh-bvh in the importmap (BUG-012)` in `app/test/contract.test.mjs`.

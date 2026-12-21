@@ -11,6 +11,7 @@ and why it does not fit before building another.
 | Reading and writing glTF/GLB | `@gltf-transform/core`, `@gltf-transform/functions` |
 | STEP files | `occt-import-js` |
 | Freehand drawing with pens and an eraser | `signature_pad` |
+| Fast raycasts on large meshes (BVH) | `three-mesh-bvh` (through `speedUpPicking()` in `stage.js`) |
 | Width and height of a picture file | `image-size` |
 | DXF files (DWG first goes through LibreDWG's `dwg2dxf`) | `dxf-parser` |
 | Tests, HTTP server, file watching | Node.js built-ins (`node:test`, `node:http`, `fs.watch`): no framework |
@@ -24,7 +25,7 @@ and why it does not fit before building another.
 | Ask the viewer for something and wait (pictures) | `askViewer(msg)` in `server.mjs` (`/api/screenshot`, `/api/window`) |
 | Find the running Claude Code session of this workspace and bring its terminal forward | `claudeSessions()`, `activateApp()` in `platform.mjs`; `forThisWorkspace()` in `server.mjs` (`/api/claude/front`) |
 | Donation link | `DONATE_URL` in `paths.mjs`, handed out by `/api/setup` (`donate`); shown as the beer mug `#beer` in the top bar and in the setup panel's footer |
-| What Claude Code is doing (working, waiting, idle, error, model), per session of this workspace | `claudeEvent()`, `claudeNow()` in `server.mjs` (`POST /api/claude/event` from the plugin's hooks, `GET /api/claude/state`, `claude` messages on `/api/events`); shown by `showClaude()` in `main.js`. Every hook goes through `claude-plugin/hooks/tell-app.sh`, which passes on only session id, folder, event, model and error type |
+| What Claude Code is doing (working, waiting, idle, error, model), per session of this workspace | `claudeEvent()`, `claudeNow()` in `server.mjs` (`POST /api/claude/event` from the plugin's hooks, `GET /api/claude/state`, `claude` messages on `/api/events`); shown by `showClaude()` in `main.js`. Every hook goes through `claude-plugin/hooks/tell-app.sh`, which passes on only session id, folder, event, model, tool name, the reason for a stop and the Claude Code process id |
 | Turn a PDF page or an oversized picture into a PNG | `rasterize()` in `platform.mjs` |
 | Start an empty project | `newProject()` in `imports.mjs` (`/api/project/new`, the + tile) |
 | Find an installed tool or app, show a file, open a terminal, anything Mac-only | `platform.mjs`: `findTool()`, `openTerminal()`, `openTerminalScript()`, `sketchupApp()`, `launchApp()`, `reveal()`, `openTerminal()`, `isSystemFolder()` |
@@ -57,6 +58,7 @@ and why it does not fit before building another.
 | Drive or check the running viewer from a terminal | `bin/viewer` |
 | Run every check | `bin/ci` |
 | Make a fresh clone ready (git hooks, packages) | `bin/setup-dev`; `bin/session-start` does the hooks part by itself when Claude starts |
+| Which packages in `app/package.json` are not installed | `bin/missing-packages` (used by `bin/session-start` and `bin/ci`) |
 | Development app / release app and .dmg | `mac/build.sh` / `mac/release.sh` |
 | App icon with light and dark versions (macOS 26+) | `mac/AppIcon.icon/icon.json`, compiled by `mac/build.sh` from the owner's layers |
 | First-launch help inside the .dmg (instructions, shortcut to Privacy & Security) | `mac/dmg/`; the shortcut's icon is drawn and set by `mac/shortcut-icon.swift` |

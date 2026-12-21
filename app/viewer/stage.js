@@ -2,8 +2,21 @@
 // Used by the app and by exported pages. Knows nothing about the app's tabs or any skin.
 import { THREE } from './three.js';
 import { makeKit } from './kit.js';
+import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';   // github.com/gkjohnson/three-mesh-bvh (MIT)
 import CameraControls from 'camera-controls';   // github.com/yomotsu/camera-controls (MIT)
 CameraControls.install({ THREE });
+
+// Large meshes get a BVH once the model is on screen, so finding the surface under the mouse (every drag starts with it)
+// stays fast: without one, Three tests every triangle (about 30 ms for a million). Instanced meshes keep Three's own
+// raycast. A model that moves the vertices of a large mesh itself would get stale picks; models move objects, not vertices.
+const BVH_MIN = 20000;
+function speedUpPicking(root) {
+  root.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || o.geometry.boundsTree) return;
+    const g = o.geometry, n = (g.index ? g.index.count : g.attributes.position.count) / 3; if (n < BVH_MIN) return;
+    computeBoundsTree.call(g); o.raycast = acceleratedRaycast;
+  });
+}
 
 export function createStage(el, { base = '/ws/' } = {}) {
   const R = new THREE.WebGLRenderer({ antialias: true });
@@ -114,7 +127,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       choice: (key, name, options, value, fn) => control({ type: 'choice', key, name, options, value: value ?? options[0][0], fn }),
       slider: (key, name, { min = 0, max = 1, step = 0.1, value, range = false, format } = {}, fn) =>   // range: two handles, value [low, high]
         control({ type: 'slider', key, name, min, max, step, range, value: value ?? (range ? [min, max] : min), format, fn }),
-      setLayer: (key, on) => { setLayer(key, on); hooks.changed?.(); },
+      setLayer: (key, on) => { setLayer(key, on, m); const L = m.layers.get(key); if (L) L.setByModel = true; hooks.changed?.(); },   // m: the model being built, not the one on screen (BUG-011)
       layerVisible: key => m.layers.get(key)?.visible ?? false,
       clipping: (on = true) => { m.clipping = on; },   // allow material.clippingPlanes (section cuts)
       get lang() { return lang; },
@@ -203,7 +216,8 @@ export function createStage(el, { base = '/ws/' } = {}) {
     const old = model;
     // carry layer and control settings over a reload
     if (keepCamera && old) {
-      next.layers.forEach((L, k) => { const o = old.layers.get(k); if (o) { L.visible = o.visible; L.groups.forEach(g => g.visible = o.visible); } });
+      next.layers.forEach((L, k) => { const o = old.layers.get(k); if (o && !L.setByModel) {   // the model's own setLayer() wins over the carried state
+         L.visible = o.visible; L.groups.forEach(g => g.visible = o.visible); } });
       next.controls.forEach(c => { const o = old.controls.find(x => x.key === c.key && x.type === c.type); if (o) c.value = o.value; });
     }
     // control callbacks run before the swap: if one throws, the last good model stays on screen
@@ -211,7 +225,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
     if (old) { scene.remove(old.root); dispose(old.root); }
     clearSelection();
     if (!next.langs.has(lang)) lang = next.langs.has('en') || !next.langs.size ? 'en' : [...next.langs][0];
-    model = next; model.box = box; scene.add(model.root);
+    model = next; model.box = box; scene.add(model.root); setTimeout(() => speedUpPicking(next.root));
     R.localClippingEnabled = model.clipping;
     fit(box);
     if (!keepCamera) goView(model.views[0]?.key, true);
@@ -226,7 +240,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   function getCamera() { const r = n => Math.round(n * 1000) / 1000;
     return { pos: ctl.getPosition(new THREE.Vector3()).toArray().map(r), target: ctl.getTarget(new THREE.Vector3()).toArray().map(r) }; }
   function setCamera(c) { ctl.setFocalOffset(0, 0, 0, false); ctl.setLookAt(...c.pos, ...c.target, false); ctl.update(0); dirty = true; }
-  function setLayer(key, on) { const L = model?.layers.get(key); if (!L) return; L.visible = on; L.groups.forEach(g => g.visible = on); dirty = true; }
+  function setLayer(key, on, mdl = model) { const L = mdl?.layers.get(key); if (!L) return; L.visible = on; L.groups.forEach(g => g.visible = on); dirty = true; }
   function setLabels(on) { labelsOn = on; dirty = true; }
   async function setControl(key, value) {
     const c = model?.controls.find(c => c.key === key); if (!c) return;

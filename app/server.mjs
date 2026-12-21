@@ -73,14 +73,17 @@ const forThisWorkspace = cwd => !!cwd && (inDir(cwd, WS) || path.dirname(WS) ===
 
 // ---------- what Claude Code is doing: told by the plugin's hooks, for sessions in this workspace only ----------
 const claudeBySession = new Map();   // session id -> { state: idle | working | waiting | error, model, error, at, full }
+const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };   // signal 0: only asks whether it runs
+const claudeEnded = new Map();       // session id -> when it ended: a tool report that arrives later must not bring it back (BUG-009)
 // full: this session runs the current plugin (its prompt hook says v=2, or it sent one of the newer events). A session that still runs an
 // older plugin (Claude Code was not restarted after the update) only ever says "a message was sent", never "finished": its "working" is
 // dropped after UNCONFIRMED_MS so the button cannot stick.
 const UNCONFIRMED_MS = Number(process.env.VIEWAINIUS_UNCONFIRMED_MS || 90000);
 const LATE_MS = 3000;   // tool reports are sent in the background: one that lands this soon after "finished" belongs to the turn that ended
 const URGENT = { waiting: 3, working: 2, error: 1, idle: 0 };
-const HOOK_STATE = { UserPromptSubmit: 'working', PermissionRequest: 'waiting', Notification: 'waiting', Stop: 'idle', Interrupt: 'idle', StopFailure: 'error' };
+const HOOK_STATE = { UserPromptSubmit: 'working', PermissionRequest: 'waiting', Notification: 'waiting', Stop: 'idle', Interrupt: 'idle', StopFailure: 'error' };   // PostToolUse(Failure): see claudeEvent
 function claudeNow() {   // one answer for the top bar: the session that most needs a look
+  for (const [id, s] of claudeBySession) if (s.pid && !alive(s.pid)) claudeBySession.delete(id);   // its Claude Code process is gone (BUG-009)
   for (const [id, s] of claudeBySession) if (!s.full && s.state === 'working' && Date.now() - s.at > UNCONFIRMED_MS) claudeBySession.delete(id);
   let best = null; for (const s of claudeBySession.values()) if (!best || URGENT[s.state] > URGENT[best.state] || (URGENT[s.state] === URGENT[best.state] && s.at > best.at)) best = s;
   return best ? { state: best.state, model: best.model || null, error: best.error || null } : { state: 'none', model: null, error: null };
@@ -89,12 +92,18 @@ function claudeEvent(e, full = true) {
   if (!e) return;
   const id = e.session_id || 'session', ev = e.hook_event_name, prev = claudeBySession.get(id), now = Date.now();
   if (!prev && !forThisWorkspace(e.cwd)) return;   // a session we already follow stays ours when Claude changes folder during a turn
-  if (ev === 'SessionEnd') claudeBySession.delete(id);
+  for (const [k, t] of claudeEnded) if (now - t > 600000) claudeEnded.delete(k);
+  if (claudeEnded.has(id) && ev !== 'SessionStart' && ev !== 'UserPromptSubmit') return;   // a resumed session starts again with one of these
+  claudeEnded.delete(id);
+  if (ev !== 'SessionEnd' && /^\d+$/.test(e.pid || '')) for (const [k, o] of claudeBySession) if (k !== id && o.pid === Number(e.pid)) claudeBySession.delete(k);   // one process runs one session (/resume, /clear)
+  if (ev === 'SessionEnd') { claudeBySession.delete(id); claudeEnded.set(id, now); }
   else {
     let state = HOOK_STATE[ev];
     if (ev === 'SessionStart') state = prev?.state || 'idle';   // also sent after a compaction, in the middle of work
-    if (ev === 'PostToolUse') {
-      if (prev?.state === 'waiting') state = !prev.ask || !e.tool_use_id || prev.ask === e.tool_use_id ? 'working' : 'waiting';   // only the tool that asked would end the wait, but Claude Code gives no ids to compare today, so any finished tool does (BUG-008)
+    if (ev === 'PostToolUse' || ev === 'PostToolUseFailure') {   // a tool finished, or failed (an approved command that failed)
+      // a wait ends when the tool that asked finishes. Claude Code gives the question no call id, only the tool's name, so
+      // another tool of the same name can end it too; and no hook reports the answer itself (BUG-008)
+      if (prev?.state === 'waiting') state = !prev.ask || !e.tool_name || prev.ask === e.tool_name ? 'working' : 'waiting';
       else if (prev && prev.state !== 'working' && now - prev.stopped < LATE_MS) state = prev.state;
       else state = 'working';   // also a turn that started without a typed message (a background task finished)
     }
@@ -102,18 +111,25 @@ function claudeEvent(e, full = true) {
     claudeBySession.set(id, { state, model: (/^claude-/.test(e.model) && e.model) || prev?.model || null,   // a tool's own "model" setting is not the session's
       at: now, full: full || !!prev?.full,
       error: ev === 'StopFailure' ? String(e.error || 'error') : state === 'error' ? prev?.error || null : null,
-      ask: ev === 'PermissionRequest' ? e.tool_use_id || null : state === 'waiting' ? prev?.ask || null : null,
+      ask: ev === 'PermissionRequest' ? e.tool_name || null : state === 'waiting' ? prev?.ask || null : null,
+      pid: /^\d+$/.test(e.pid || '') ? Number(e.pid) : prev?.pid || null,   // the Claude Code process, from the plugin's hook script
       stopped: ['Stop', 'StopFailure', 'Interrupt'].includes(ev) ? now : prev?.stopped || 0 });
   }
   tellClaude();
 }
 let claudeTold = '';
 function tellClaude() { const now = claudeNow(), s = JSON.stringify(now); if (s !== claudeTold) { claudeTold = s; send({ type: 'claude', ...now }); } }
-setInterval(async () => {   // sessions that were closed without saying so: when more are followed than Claude Code runs here, forget the ones silent longest
+setInterval(async () => {   // sessions that were closed without saying so (BUG-009)
   if (!claudeBySession.size) return;
   const known = [...claudeBySession.keys()];   // a session that starts during the check below is not judged by it
-  const live = (await claudeSessions()).filter(s => forThisWorkspace(s.cwd)).length;
-  const old = known.filter(id => claudeBySession.has(id)).sort((x, y) => claudeBySession.get(x).at - claudeBySession.get(y).at);
+  const procs = await claudeSessions(), claudePids = new Set(procs.map(p => Number(p.pid)));
+  // a session whose Claude Code process is known: gone when no claude process has that id any more (also when macOS gave the id to another program)
+  for (const id of known) { const s = claudeBySession.get(id); if (s?.pid && !claudePids.has(s.pid)) claudeBySession.delete(id); }
+  // sessions from an older plugin (no process id): when more are followed than Claude Code runs here, forget the ones silent longest.
+  // Processes that a followed session already names are not counted for them.
+  const named = new Set(known.map(id => claudeBySession.get(id)?.pid).filter(Boolean));
+  const live = procs.filter(p => forThisWorkspace(p.cwd) && !named.has(Number(p.pid))).length;
+  const old = known.filter(id => claudeBySession.has(id) && !claudeBySession.get(id).pid).sort((x, y) => claudeBySession.get(x).at - claudeBySession.get(y).at);
   for (const id of old.slice(0, Math.max(0, old.length - live))) claudeBySession.delete(id);
   tellClaude();
 }, 20000).unref();

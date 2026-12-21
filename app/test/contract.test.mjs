@@ -37,3 +37,14 @@ test('the layer group option is in the code, the types and the skill', () => {
   assert.match(iface('Ctx'), /layer\(key: string, name\?: Text, options\?: \{[^}]*\bgroup\?/);
   assert.match(skill, /\{ group: 'plans'/);
 });
+test("a model's setLayer() changes the model being built, not the one on screen (BUG-011)", () => {
+  assert.match(ctxBlock, /setLayer: \(key, on\) => \{ setLayer\(key, on, m\)/);
+  assert.match(stage, /function setLayer\(key, on, mdl = model\) \{ const L = mdl\?\.layers\.get\(key\)/);
+  assert.match(stage, /if \(o && !L\.setByModel\)/, 'on a reload, the model\'s own setLayer() wins over the carried state');
+});
+test('large meshes get a BVH after loading, from a pinned three-mesh-bvh in the importmap (BUG-012)', () => {
+  const html = read('viewer/index.html'), pkg = JSON.parse(read('package.json'));
+  assert.match(pkg.dependencies['three-mesh-bvh'], /^\d+\.\d+\.\d+$/);
+  assert.match(html, /"three-mesh-bvh": "\/app\/node_modules\/three-mesh-bvh\/build\/index\.module\.js"/);
+  assert.match(stage, /scene\.add\(model\.root\); setTimeout\(\(\) => speedUpPicking\(next\.root\)\)/);
+});

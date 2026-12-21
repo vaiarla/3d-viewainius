@@ -6,6 +6,7 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT/app"
 step() { print -P "%F{208}▸ $1%f"; }
 [ -d node_modules ] || { echo "run npm install in app/ first"; exit 1; }
+MISSING="$(../bin/missing-packages)"; [ -z "$MISSING" ] || { echo "packages missing ($MISSING): run npm install in app/"; exit 1; }
 step "lint (ESLint)";            npx eslint .
 step "tests (node --test)";      node --test test/
 step "shell scripts parse";      for f in "$ROOT"/bin/* "$ROOT"/mac/*.sh "$ROOT"/.githooks/*; do zsh -n "$f"; done
