@@ -11,6 +11,7 @@ and why it does not fit before building another.
 | Reading and writing glTF/GLB | `@gltf-transform/core`, `@gltf-transform/functions` |
 | STEP files | `occt-import-js` |
 | Freehand drawing with pens and an eraser | `signature_pad` |
+| Fast raycasts on large meshes (BVH) | `three-mesh-bvh` (through `speedUpPicking()` in `stage.js`) |
 | Width and height of a picture file | `image-size` |
 | DXF files (DWG first goes through LibreDWG's `dwg2dxf`) | `dxf-parser` |
 | Tests, HTTP server, file watching | Node.js built-ins (`node:test`, `node:http`, `fs.watch`): no framework |

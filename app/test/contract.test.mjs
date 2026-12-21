@@ -41,3 +41,9 @@ test("a model's setLayer() changes the model being built, not the one on screen 
   assert.match(ctxBlock, /setLayer: \(key, on\) => \{ setLayer\(key, on, m\)/);
   assert.match(stage, /function setLayer\(key, on, mdl = model\) \{ const L = mdl\?\.layers\.get\(key\)/);
 });
+test('large meshes get a BVH after loading, from a pinned three-mesh-bvh in the importmap (BUG-012)', () => {
+  const html = read('viewer/index.html'), pkg = JSON.parse(read('package.json'));
+  assert.match(pkg.dependencies['three-mesh-bvh'], /^\d+\.\d+\.\d+$/);
+  assert.match(html, /"three-mesh-bvh": "\/app\/node_modules\/three-mesh-bvh\/build\/index\.module\.js"/);
+  assert.match(stage, /scene\.add\(model\.root\); setTimeout\(\(\) => speedUpPicking\(next\.root\)\)/);
+});

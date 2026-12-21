@@ -2,8 +2,21 @@
 // Used by the app and by exported pages. Knows nothing about the app's tabs or any skin.
 import { THREE } from './three.js';
 import { makeKit } from './kit.js';
+import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';   // github.com/gkjohnson/three-mesh-bvh (MIT)
 import CameraControls from 'camera-controls';   // github.com/yomotsu/camera-controls (MIT)
 CameraControls.install({ THREE });
+
+// Large meshes get a BVH once the model is on screen, so finding the surface under the mouse (every drag starts with it)
+// stays fast: without one, Three tests every triangle (about 30 ms for a million). Instanced meshes keep Three's own
+// raycast. A model that moves the vertices of a large mesh itself would get stale picks; models move objects, not vertices.
+const BVH_MIN = 20000;
+function speedUpPicking(root) {
+  root.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || o.geometry.boundsTree) return;
+    const g = o.geometry, n = (g.index ? g.index.count : g.attributes.position.count) / 3; if (n < BVH_MIN) return;
+    computeBoundsTree.call(g); o.raycast = acceleratedRaycast;
+  });
+}
 
 export function createStage(el, { base = '/ws/' } = {}) {
   const R = new THREE.WebGLRenderer({ antialias: true });
@@ -211,7 +224,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
     if (old) { scene.remove(old.root); dispose(old.root); }
     clearSelection();
     if (!next.langs.has(lang)) lang = next.langs.has('en') || !next.langs.size ? 'en' : [...next.langs][0];
-    model = next; model.box = box; scene.add(model.root);
+    model = next; model.box = box; scene.add(model.root); setTimeout(() => speedUpPicking(next.root));
     R.localClippingEnabled = model.clipping;
     fit(box);
     if (!keepCamera) goView(model.views[0]?.key, true);

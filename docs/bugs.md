@@ -78,7 +78,8 @@ Status: FIXED 2026-12-21 · Severity: medium · Found: 2026-12-21 (testing the c
 - **Test:** `a model's setLayer() changes the model being built, not the one on screen (BUG-011)` in `app/test/contract.test.mjs` (reads the code: the viewer needs a browser). Checked in headless Chrome: a fresh start of the Avola project hides its plans and Sub 4.
 
 ## BUG-012 — Every drag on the model starts with a raycast of the whole model
-Status: OPEN · Severity: low · Found: 2026-12-21 (code review of turning around the spot under the mouse)
+Status: FIXED 2026-12-21 · Severity: low · Found: 2026-12-21 (code review of turning around the spot under the mouse)
 - **Symptom:** on a very large model (an imported STEP near the 500 k triangle budget, or more) the start of each turn may lag by tens of milliseconds.
 - **Cause:** `hitAt()` in `app/viewer/stage.js` runs on every left mouse-down to find the turning point, and Three's raycaster tests every triangle (no acceleration structure).
-- **Why open:** the models in use (up to about 45 k triangles) turn without a noticeable delay. A fix would add a BVH (`three-mesh-bvh`, maintained, MIT) or raycast only large models' bounding boxes.
+- **Fix:** meshes of 20 000 triangles or more get a BVH (`three-mesh-bvh` 0.10.1, MIT) right after the model is on screen (`speedUpPicking()` in `stage.js`). Measured in headless Chrome on a 998 000-triangle mesh: a pick took 31.6 ms before, 0.22 ms after; making the BVH takes 164 ms once per load.
+- **Test:** `large meshes get a BVH after loading, from a pinned three-mesh-bvh in the importmap (BUG-012)` in `app/test/contract.test.mjs`.
