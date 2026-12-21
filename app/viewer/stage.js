@@ -76,12 +76,12 @@ export function createStage(el, { base = '/ws/' } = {}) {
     if (typeof fn !== 'function') { const e = new Error('model.js must `export default function build(ctx)`'); e.where = `${dir}/model.js`; throw e; }
     const text = x => { if (x && typeof x === 'object' && !Array.isArray(x)) Object.keys(x).forEach(k => m.langs.add(k)); return x; };
     const layerGroups = new Map();
-    // group: the heading the app lists the layer under ('model', 'plans', 'notes' or any text); the first one given wins
+    // group: the heading the app lists the layer under ('model', 'plans', 'notes' or any text); the layer's first call decides
     const layer = (key, name, { visible = true, group } = {}) => {
-      const known = m.layers.get(key); if (group && known && !known.group) known.group = group;
+      const known = m.layers.get(key);
       if (layerGroups.has(key)) return layerGroups.get(key);
       const g = new THREE.Group(); g.name = key; g.userData.layer = key; root.add(g); layerGroups.set(key, g);
-      let L = known; if (!L) m.layers.set(key, L = { key, name: text(name) || { main: 'Model', dims: 'Dimensions' }[key] || key, groups: [], visible, group: group || (key === 'dims' ? 'notes' : undefined) });
+      let L = known; if (!L) m.layers.set(key, L = { key, name: text(name) || { main: 'Model', dims: 'Dimensions' }[key] || key, groups: [], visible, group: group || (key === 'dims' ? 'notes' : 'model') });
       g.visible = L.visible; L.groups.push(g); return g;
     };
     // the file type a plan came from (DWG, PDF, ...), shown next to its layer
