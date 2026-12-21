@@ -221,7 +221,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
     const v = model?.views.find(v => v.key === key) || defaultView(model.box);
     if (!cameraOnly) { v.go?.(); hooks.changed?.(); }
     const smooth = !instant && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    ctl.setFocalOffset(0, 0, 0, false); ctl.setLookAt(...v.pos, ...v.target, smooth); if (!smooth) ctl.update(0); dirty = true;
+    ctl.setFocalOffset(0, 0, 0, false); ctl.setLookAt(...v.pos, ...v.target, smooth); if (!smooth) ctl.update(0); else gliding = true; dirty = true;
   }
   function getCamera() { const r = n => Math.round(n * 1000) / 1000;
     return { pos: ctl.getPosition(new THREE.Vector3()).toArray().map(r), target: ctl.getTarget(new THREE.Vector3()).toArray().map(r) }; }
@@ -251,17 +251,23 @@ export function createStage(el, { base = '/ws/' } = {}) {
   // (as in SketchUp and Fusion). setOrbitPoint keeps the picture still by giving the camera a focal offset; once the
   // camera comes to rest the offset is folded back into a plain position and target, which is all the rest of the app
   // (views, saved camera, status) knows about. A drag that starts on empty space turns around the target as before.
+  let gliding = false, downAt = null;   // gliding: a view is still flying in (setOrbitPoint must not run then)
   el.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.target !== R.domElement || !ctl.enabled || ctl.active) return;
-    const h = hitAt(e.clientX, e.clientY); if (h) ctl.setOrbitPoint(h.point.x, h.point.y, h.point.z);
+    if (e.button !== 0 || e.target !== R.domElement || !ctl.enabled || gliding) return;
+    const h = hitAt(e.clientX, e.clientY);
+    if (!h || h.distance < ctl.minDistance || h.distance > ctl.maxDistance) return;   // outside the zoom limits the offset would not add up
+    ctl.setOrbitPoint(h.point.x, h.point.y, h.point.z); downAt = [e.clientX, e.clientY];
   }, true);   // capture: before camera-controls starts the drag
   const off = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3();
-  ctl.addEventListener('rest', () => {
+  function fold() {
     if (ctl.getFocalOffset(off).lengthSq() < 1e-12) return;
     const d = cam.position.distanceTo(ctl.getTarget(at)); cam.getWorldDirection(dir);
     const p = cam.position.clone(), t = p.clone().addScaledVector(dir, d);
     ctl.setFocalOffset(0, 0, 0, false); ctl.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, false); ctl.update(0); dirty = true;
-  });
+  }
+  ctl.addEventListener('rest', () => { gliding = false; fold(); });
+  // a click without a drag never brings 'rest': fold at once, or the camera keeps the offset (and the old turning point)
+  addEventListener('pointerup', e => { const a = downAt; downAt = null; if (a && Math.hypot(e.clientX - a[0], e.clientY - a[1]) < 3) { ctl.update(0); fold(); } });
 
   // ---------- picking: what is under a screen point ----------
   const ray = new THREE.Raycaster();
