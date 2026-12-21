@@ -71,10 +71,11 @@ Status: FIXED 2026-12-18 · Severity: medium · Found: 2026-12-18 (code review)
 - **Test:** `the plugin hook script passes on only what the app needs` in `app/test/server.test.mjs`.
 
 ## BUG-011 — A model's own setLayer() during its build changes the previous model, not the new one
-Status: OPEN · Severity: medium · Found: 2026-12-21 (testing the control cards)
+Status: FIXED 2026-12-21 · Severity: medium · Found: 2026-12-21 (testing the control cards)
 - **Symptom:** a model that hides a layer while it builds (`setLayer('plan_gf', false)` at the end of `build`) shows that layer anyway on a fresh start; on a reload it can look right only because the previous model got the change and its layer state was carried over.
 - **Cause:** `ctx.setLayer` in `app/viewer/stage.js` calls the stage's `setLayer()`, which looks the key up in the model on screen (`model`), not in the one being built (`m`).
-- **Why open:** found while building the control cards; a separate change (rule 7). The workaround in a model is `layer(key, name, { visible: false })`.
+- **Fix:** `ctx.setLayer` passes the model being built (`m`) to the stage's `setLayer()`. A reload still keeps the layers the user switched.
+- **Test:** `a model's setLayer() changes the model being built, not the one on screen (BUG-011)` in `app/test/contract.test.mjs` (reads the code: the viewer needs a browser). Checked in headless Chrome: a fresh start of the Avola project hides its plans and Sub 4.
 
 ## BUG-012 — Every drag on the model starts with a raycast of the whole model
 Status: OPEN · Severity: low · Found: 2026-12-21 (code review of turning around the spot under the mouse)

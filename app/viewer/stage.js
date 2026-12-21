@@ -114,7 +114,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       choice: (key, name, options, value, fn) => control({ type: 'choice', key, name, options, value: value ?? options[0][0], fn }),
       slider: (key, name, { min = 0, max = 1, step = 0.1, value, range = false, format } = {}, fn) =>   // range: two handles, value [low, high]
         control({ type: 'slider', key, name, min, max, step, range, value: value ?? (range ? [min, max] : min), format, fn }),
-      setLayer: (key, on) => { setLayer(key, on); hooks.changed?.(); },
+      setLayer: (key, on) => { setLayer(key, on, m); hooks.changed?.(); },   // m: the model being built, not the one on screen (BUG-011)
       layerVisible: key => m.layers.get(key)?.visible ?? false,
       clipping: (on = true) => { m.clipping = on; },   // allow material.clippingPlanes (section cuts)
       get lang() { return lang; },
@@ -226,7 +226,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   function getCamera() { const r = n => Math.round(n * 1000) / 1000;
     return { pos: ctl.getPosition(new THREE.Vector3()).toArray().map(r), target: ctl.getTarget(new THREE.Vector3()).toArray().map(r) }; }
   function setCamera(c) { ctl.setFocalOffset(0, 0, 0, false); ctl.setLookAt(...c.pos, ...c.target, false); ctl.update(0); dirty = true; }
-  function setLayer(key, on) { const L = model?.layers.get(key); if (!L) return; L.visible = on; L.groups.forEach(g => g.visible = on); dirty = true; }
+  function setLayer(key, on, mdl = model) { const L = mdl?.layers.get(key); if (!L) return; L.visible = on; L.groups.forEach(g => g.visible = on); dirty = true; }
   function setLabels(on) { labelsOn = on; dirty = true; }
   async function setControl(key, value) {
     const c = model?.controls.find(c => c.key === key); if (!c) return;

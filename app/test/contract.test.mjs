@@ -37,3 +37,7 @@ test('the layer group option is in the code, the types and the skill', () => {
   assert.match(iface('Ctx'), /layer\(key: string, name\?: Text, options\?: \{[^}]*\bgroup\?/);
   assert.match(skill, /\{ group: 'plans'/);
 });
+test("a model's setLayer() changes the model being built, not the one on screen (BUG-011)", () => {
+  assert.match(ctxBlock, /setLayer: \(key, on\) => \{ setLayer\(key, on, m\)/);
+  assert.match(stage, /function setLayer\(key, on, mdl = model\) \{ const L = mdl\?\.layers\.get\(key\)/);
+});
