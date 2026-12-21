@@ -1,5 +1,5 @@
 {
-  "description": "Passes what you selected or drew in 3D Viewainius, and files dropped on its window, to Claude with your next message, and tells the app whether Claude is working, waiting for you or finished. Sends only the session id, folder, event name and model to the app on this Mac (hooks/tell-app.sh); never your messages or tool data.",
+  "description": "Passes what you selected or drew in 3D Viewainius, and files dropped on its window, to Claude with your next message, and tells the app whether Claude is working, waiting for you or finished. Sends only the session id, folder, event name, model, tool name and Claude Code's process id to the app on this Mac (hooks/tell-app.sh); never your messages or tool data.",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -94,6 +94,18 @@
     "Notification": [
       {
         "matcher": "permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/tell-app.sh\" event",
+            "timeout": 5,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
         "hooks": [
           {
             "type": "command",

@@ -95,7 +95,10 @@ test('Claude activity: working, waiting, finished, usage limit; other folders ar
   assert.equal((await now()).state, 'working', 'a sent message means working');
   await ev('PostToolUse'); assert.equal((await now()).state, 'working', 'a finished tool does not change working');
   await ev('PermissionRequest'); assert.equal((await now()).state, 'waiting');
-  await ev('PostToolUse'); assert.equal((await now()).state, 'working', 'answered: back to work');
+  await ev('PostToolUse'); assert.equal((await now()).state, 'working', 'answered: back to work (an older plugin sends no tool name)');
+  await ev('PermissionRequest', { tool_name: 'Bash' });
+  await ev('PostToolUse', { tool_name: 'Read' }); assert.equal((await now()).state, 'waiting', 'another tool finishing does not end the wait (BUG-008)');
+  await ev('PostToolUseFailure', { tool_name: 'Bash' }); assert.equal((await now()).state, 'working', 'the approved command failed: the wait is over (BUG-008)');
   await ev('Stop'); await ev('PostToolUse'); assert.equal((await now()).state, 'idle', 'a late tool report does not undo finished');
   await ev('StopFailure', { error: 'rate_limit' });
   assert.deepEqual(await now(), { state: 'error', model: 'claude-opus-5', error: 'rate_limit' });
@@ -104,9 +107,16 @@ test('Claude activity: working, waiting, finished, usage limit; other folders ar
   await ev('SessionStart'); assert.equal((await now()).error, 'rate_limit', 'the reason for the stop survives later events');
   await ev('Stop', { cwd: '/somewhere/else' }); assert.equal((await now()).state, 'idle', 'a session we follow stays ours after Claude changed folder');
   await ev('SessionEnd'); assert.equal((await now()).state, 'none');
+  await ev('PostToolUse'); assert.equal((await now()).state, 'none', 'a tool report after the session ended does not bring it back (BUG-009)');
   await ev('PostToolUse', { session_id: 'bg', model: 'haiku' });
   assert.deepEqual(await now(), { state: 'working', model: null, error: null }, 'a turn that started without a typed message; a tool setting is not the model');
   await ev('SessionEnd', { session_id: 'bg' });
+  const gone = spawn(process.execPath, ['-e', '0']); await new Promise(r => gone.on('exit', r));
+  await ev('UserPromptSubmit', { session_id: 'crashed', pid: String(gone.pid) });
+  assert.equal((await now()).state, 'none', 'a session whose Claude Code process is gone is not shown (BUG-009)');
+  await ev('UserPromptSubmit', { session_id: 'alive', pid: String(process.pid) });
+  assert.equal((await now()).state, 'working', 'a session whose process runs is shown');
+  await ev('SessionEnd', { session_id: 'alive' });
   // a session still on the older plugin says "message sent" and nothing after: its "working" must not stick
   // ...while a session on the current plugin keeps "working" for as long as it takes
   await fetch(`${B}/api/hook`, { method: 'POST', body: JSON.stringify({ session_id: 'old', cwd: ws }) });
@@ -128,12 +138,20 @@ test('the plugin hook script passes on only what the app needs', async () => {
     tool_input: { file_path: '/secret/.env', model: 'nested' }, tool_response: { error: 'access denied for /secret.txt', text: 'PASSWORD=hunter2' }, tool_use_id: 't1', prompt: 'my private words' });
   await new Promise((ok, no) => { const c = execFile('sh', [script, 'event', String(cap.address().port)], e => e ? no(e) : ok()); c.stdin.end(input); });
   cap.close();
-  assert.deepEqual(JSON.parse(got), { session_id: 'abc', cwd: '/some "3D" folder/x', model: 'claude-opus-5', hook_event_name: 'PostToolUse' });
+  const first = JSON.parse(got); if ('pid' in first) { assert.match(first.pid, /^\d+$/); delete first.pid; }   // present when the test runs under Claude Code
+  assert.deepEqual(first, { session_id: 'abc', cwd: '/some "3D" folder/x', model: 'claude-opus-5', hook_event_name: 'PostToolUse', tool_name: 'Read' });
+  got = ''; const toolFailed = JSON.stringify({ session_id: 'abc', cwd: '/w', hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', error: 'cat: /secret/.env: PASSWORD=hunter2', tool_input: { command: 'cat /secret/.env' } });
+  await new Promise(r => cap.listen(0, '127.0.0.1', r));
+  await new Promise((ok, no) => { const c = execFile('sh', [script, 'event', String(cap.address().port)], e => e ? no(e) : ok()); c.stdin.end(toolFailed); });
+  cap.close();
+  const second = JSON.parse(got); delete second.pid;
+  assert.deepEqual(second, { session_id: 'abc', cwd: '/w', hook_event_name: 'PostToolUseFailure', tool_name: 'Bash' }, 'the error text of a failed tool does not travel');
   got = ''; const failed = JSON.stringify({ session_id: 'abc', cwd: '/w', hook_event_name: 'StopFailure', error: 'rate_limit', error_details: '429 secret detail', last_assistant_message: 'API Error' });
   await new Promise(r => cap.listen(0, '127.0.0.1', r));
   await new Promise((ok, no) => { const c = execFile('sh', [script, 'event', String(cap.address().port)], e => e ? no(e) : ok()); c.stdin.end(failed); });
   cap.close();
-  assert.deepEqual(JSON.parse(got), { session_id: 'abc', cwd: '/w', hook_event_name: 'StopFailure', error: 'rate_limit' }, 'the reason for a stop still arrives');
+  const third = JSON.parse(got); delete third.pid;
+  assert.deepEqual(third, { session_id: 'abc', cwd: '/w', hook_event_name: 'StopFailure', error: 'rate_limit' }, 'the reason for a stop still arrives');
 });
 
 test('new empty project, then a dropped picture becomes its plan', async () => {

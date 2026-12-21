@@ -52,16 +52,18 @@ Status: FIXED 2026-12-18 · Severity: low · Found: 2026-12-18
 - **Test:** `Claude activity: …` in `app/test/server.test.mjs` (fails when the expiry line is removed; also checks that a confirmed session keeps "working").
 
 ## BUG-008 — "Waiting for you" ends too early or too late
-Status: OPEN · Severity: low · Found: 2026-12-18 (code review)
+Status: OPEN (narrowed 2026-12-21) · Severity: low · Found: 2026-12-18 (code review)
 - **Symptom:** the Claude button leaves "waiting for you" while a permission question is still open (another tool finished meanwhile), or keeps it after an approved command failed, or until an approved long command finishes.
-- **Cause:** `claudeEvent()` in `app/server.mjs` ends a wait on any `PostToolUse`. Claude Code's `PermissionRequest` carries no tool call id to match, no hook reports the answer, and a failed tool sends `PostToolUseFailure`, which the plugin does not hook.
-- **Why open:** the button is a hint, nothing is lost. A fix needs `PostToolUseFailure` hooked and a better end-of-wait signal.
+- **Cause:** `claudeEvent()` in `app/server.mjs` ends a wait on any `PostToolUse`. Claude Code's `PermissionRequest` carries no tool call id to match, no hook reports the answer, and a failed tool sends `PostToolUseFailure`, which the - **Narrowed (2026-12-21):** the plugin now sends the tool's name and hooks `PostToolUseFailure`. A wait ends only when a tool of the same name as the one that asked finishes or fails, so another tool finishing no longer ends it, and an approved command that fails ends it. Test: `Claude activity: working, waiting, finished, usage limit; other folders are ignored` in `app/test/server.test.mjs`.
+- **Narrowed (2026-12-21):** the plugin now sends the tool's name and hooks `PostToolUseFailure`. A wait ends only when a tool of the same name as the one that asked finishes or fails, so another tool finishing no longer ends it, and an approved command that fails ends it. Test: `Claude activity: working, waiting, finished, usage limit; other folders are ignored` in `app/test/server.test.mjs`.
+- **Still open:** Claude Code gives the question no call id (documented: `PermissionRequest` has `tool_name` but no `tool_use_id`) and no hook reports the answer. So another call of the same tool can still end a wait, and after a denied question the button says "waiting" until a tool of that name finishes or the turn ends. That error is the safer one: a wrong "waiting" costs a look; a wrong "working" hides a question Claude is stuck on.
 
 ## BUG-009 — The Claude button can show a session that is gone
-Status: OPEN · Severity: low · Found: 2026-12-18 (code review)
+Status: FIXED 2026-12-21 · Severity: low · Found: 2026-12-18 (code review)
 - **Symptom:** with two Claude Code sessions in one workspace, closing one without a proper exit can leave "working…" on, or drop the live session's state; a tool report arriving after a session ended can bring it back as "working…".
-- **Cause:** the 20-second sweep in `app/server.mjs` compares only the number of sessions followed with the number of `claude` processes found, and `claudeEvent()` accepts a late `PostToolUse` for a session it no longer knows.
-- **Why open:** needs two sessions in one workspace and an unclean exit; with one session the sweep clears it within 20 seconds. A fix would match sessions to process ids.
+- **Cause:** the 20-second sweep in `app/server.mjs` compares only the number of sessions followed with the number of `claude` processes found, and `claudeEvent()` accepts a late `PostToolUse` for a session it no lo- **Fix:** the plugin's hook script finds its Claude Code process (it walks up the parent processes to the one named `claude`) and sends its id. The app drops a session as soon as that process is gone, checked every time the button's state is read. A tool report for a session that ended is ignored for 10 minutes, unless the session starts again. Sessions on an older plugin (no process id) keep the old count-based sweep.
+- **Fix:** the plugin's hook script finds its Claude Code process (it walks up the parent processes to the one named `claude`) and sends its id. The app drops a session as soon as that process is gone, checked every time the button's state is read. A tool report for a session that ended is ignored for 10 minutes, unless the session starts again. Sessions on an older plugin (no process id) keep the old count-based sweep.
+- **Test:** `Claude activity: ...` (a session whose process is gone is not shown; a tool report after the end does not bring it back) and `the plugin hook script passes on only what the app needs` (the id is a number) in `app/test/server.test.mjs`.
 
 ## BUG-010 — The plugin's hook script could pass on tool data, and failed in a folder with a quote in its name
 Status: FIXED 2026-12-18 · Severity: medium · Found: 2026-12-18 (code review)
