@@ -11,5 +11,6 @@ NOTES="$ROOT/../_project-notes/3d-viewainius"
 if [ -d "$NOTES" ] && [ ! -e "$ROOT/docs/private" ]; then
   ln -s "../../_project-notes/3d-viewainius" "$ROOT/docs/private" && echo "3D Viewainius: docs/private now points to the private notes."
 fi
-[ -d "$ROOT/app/node_modules" ] || echo "3D Viewainius: packages are not installed on this Mac. Run bin/setup-dev before anything else."
+if [ ! -d "$ROOT/app/node_modules" ]; then echo "3D Viewainius: packages are not installed on this Mac. Run bin/setup-dev before anything else."
+else MISSING="$("$ROOT/bin/missing-packages" 2>/dev/null)"; [ -n "$MISSING" ] && echo "3D Viewainius: packages missing on this Mac ($MISSING): the viewer stays blank until bin/setup-dev runs."; fi
 exit 0

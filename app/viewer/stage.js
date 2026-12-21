@@ -127,7 +127,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       choice: (key, name, options, value, fn) => control({ type: 'choice', key, name, options, value: value ?? options[0][0], fn }),
       slider: (key, name, { min = 0, max = 1, step = 0.1, value, range = false, format } = {}, fn) =>   // range: two handles, value [low, high]
         control({ type: 'slider', key, name, min, max, step, range, value: value ?? (range ? [min, max] : min), format, fn }),
-      setLayer: (key, on) => { setLayer(key, on, m); hooks.changed?.(); },   // m: the model being built, not the one on screen (BUG-011)
+      setLayer: (key, on) => { setLayer(key, on, m); const L = m.layers.get(key); if (L) L.setByModel = true; hooks.changed?.(); },   // m: the model being built, not the one on screen (BUG-011)
       layerVisible: key => m.layers.get(key)?.visible ?? false,
       clipping: (on = true) => { m.clipping = on; },   // allow material.clippingPlanes (section cuts)
       get lang() { return lang; },
@@ -216,7 +216,8 @@ export function createStage(el, { base = '/ws/' } = {}) {
     const old = model;
     // carry layer and control settings over a reload
     if (keepCamera && old) {
-      next.layers.forEach((L, k) => { const o = old.layers.get(k); if (o) { L.visible = o.visible; L.groups.forEach(g => g.visible = o.visible); } });
+      next.layers.forEach((L, k) => { const o = old.layers.get(k); if (o && !L.setByModel) {   // the model's own setLayer() wins over the carried state
+         L.visible = o.visible; L.groups.forEach(g => g.visible = o.visible); } });
       next.controls.forEach(c => { const o = old.controls.find(x => x.key === c.key && x.type === c.type); if (o) c.value = o.value; });
     }
     // control callbacks run before the swap: if one throws, the last good model stays on screen

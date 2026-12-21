@@ -23,7 +23,8 @@ export const launchApp = (app, { env = {}, args = [] } = {}) => new Promise((ok,
 const sh = (cmd, args) => new Promise(ok => execFile(cmd, args, (e, out) => ok(e ? '' : String(out).trim())));
 /** Running Claude Code sessions: the folder each works in and the terminal application it runs inside. */
 export async function claudeSessions() {
-  const pids = (await sh('/usr/bin/pgrep', ['-a', '-x', 'claude'])).split('\n').filter(Boolean), out = [];
+  // ps, not pgrep: pgrep sees no processes at all from inside a sandbox (checked 2026-12-21), ps lists them
+  const pids = (await sh('/bin/ps', ['-axo', 'pid=,ucomm='])).split('\n').map(l => l.trim().split(/\s+/)).filter(([, c]) => c === 'claude').map(([p]) => p), out = [];
   for (const pid of pids) {
     const cwd = (await sh('/usr/sbin/lsof', ['-a', '-p', pid, '-d', 'cwd', '-Fn'])).split('\n').find(l => l.startsWith('n'))?.slice(1) || '';
     let app = null;   // walk up the parents until one is an application

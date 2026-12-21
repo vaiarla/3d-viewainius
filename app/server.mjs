@@ -95,6 +95,7 @@ function claudeEvent(e, full = true) {
   for (const [k, t] of claudeEnded) if (now - t > 600000) claudeEnded.delete(k);
   if (claudeEnded.has(id) && ev !== 'SessionStart' && ev !== 'UserPromptSubmit') return;   // a resumed session starts again with one of these
   claudeEnded.delete(id);
+  if (ev !== 'SessionEnd' && /^\d+$/.test(e.pid || '')) for (const [k, o] of claudeBySession) if (k !== id && o.pid === Number(e.pid)) claudeBySession.delete(k);   // one process runs one session (/resume, /clear)
   if (ev === 'SessionEnd') { claudeBySession.delete(id); claudeEnded.set(id, now); }
   else {
     let state = HOOK_STATE[ev];
@@ -120,9 +121,14 @@ let claudeTold = '';
 function tellClaude() { const now = claudeNow(), s = JSON.stringify(now); if (s !== claudeTold) { claudeTold = s; send({ type: 'claude', ...now }); } }
 setInterval(async () => {   // sessions that were closed without saying so (BUG-009)
   if (!claudeBySession.size) return;
-  // sessions from an older plugin (no process id): when more are followed than Claude Code runs here, forget the ones silent longest
   const known = [...claudeBySession.keys()];   // a session that starts during the check below is not judged by it
-  const live = (await claudeSessions()).filter(s => forThisWorkspace(s.cwd)).length - known.filter(id => claudeBySession.get(id)?.pid).length;
+  const procs = await claudeSessions(), claudePids = new Set(procs.map(p => Number(p.pid)));
+  // a session whose Claude Code process is known: gone when no claude process has that id any more (also when macOS gave the id to another program)
+  for (const id of known) { const s = claudeBySession.get(id); if (s?.pid && !claudePids.has(s.pid)) claudeBySession.delete(id); }
+  // sessions from an older plugin (no process id): when more are followed than Claude Code runs here, forget the ones silent longest.
+  // Processes that a followed session already names are not counted for them.
+  const named = new Set(known.map(id => claudeBySession.get(id)?.pid).filter(Boolean));
+  const live = procs.filter(p => forThisWorkspace(p.cwd) && !named.has(Number(p.pid))).length;
   const old = known.filter(id => claudeBySession.has(id) && !claudeBySession.get(id).pid).sort((x, y) => claudeBySession.get(x).at - claudeBySession.get(y).at);
   for (const id of old.slice(0, Math.max(0, old.length - live))) claudeBySession.delete(id);
   tellClaude();

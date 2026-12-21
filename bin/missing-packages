@@ -1,0 +1,6 @@
+#!/bin/zsh
+# Prints the packages in app/package.json that are not installed in app/node_modules (nothing when all are).
+# Used by bin/session-start and bin/ci: a package added on one Mac leaves the viewer blank on another until `npm install` runs.
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+node -e 'const fs = require("fs"), path = require("path"), app = process.argv[1], p = require(path.join(app, "package.json"));
+  console.log(Object.keys({ ...p.dependencies, ...p.devDependencies }).filter(d => !fs.existsSync(path.join(app, "node_modules", d, "package.json"))).join(" "))' "$ROOT/app"

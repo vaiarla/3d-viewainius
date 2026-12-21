@@ -116,6 +116,9 @@ test('Claude activity: working, waiting, finished, usage limit; other folders ar
   assert.equal((await now()).state, 'none', 'a session whose Claude Code process is gone is not shown (BUG-009)');
   await ev('UserPromptSubmit', { session_id: 'alive', pid: String(process.pid) });
   assert.equal((await now()).state, 'working', 'a session whose process runs is shown');
+  await ev('Stop', { session_id: 'alive2', pid: String(process.pid) });
+  assert.equal((await now()).state, 'idle', 'a new session in the same process replaces the old one');
+  await ev('SessionEnd', { session_id: 'alive2' });
   await ev('SessionEnd', { session_id: 'alive' });
   // a session still on the older plugin says "message sent" and nothing after: its "working" must not stick
   // ...while a session on the current plugin keeps "working" for as long as it takes
