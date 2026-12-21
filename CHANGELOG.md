@@ -3,6 +3,11 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.13 — 2026-12-21
+- A model that hides some of its layers when it loads (for example its floor plans) now shows them hidden from the first start.
+- Turning very large imported models (a million triangles or more) no longer waits a moment before it starts.
+- The Claude button: "waiting for you" no longer ends when another tool finishes while Claude waits for your answer, and it ends when an approved command fails. A Claude Code window that closed without a proper exit no longer leaves the button on. Needs the updated plugin (restart Claude Code after the update).
+
 ## 0.2.12 — 2026-12-21
 - Turning the model: a drag that starts on the model turns around the spot under the mouse, as in SketchUp and Fusion. Before, after zooming in towards something, the model could turn around a point right in front of you.
 
