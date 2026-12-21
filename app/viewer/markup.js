@@ -19,7 +19,9 @@ export function createMarkup({ stage, stageEl, bar, getPath, onNapkin, onClaude 
       if (s.type === 'pen') { g.beginPath(); s.pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }
       if (s.type === 'circle') { const [a, b] = s.pts; g.beginPath(); g.ellipse((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.abs(b[0] - a[0]) / 2 + 1, Math.abs(b[1] - a[1]) / 2 + 1, 0, 0, Math.PI * 2); g.stroke(); }
       if (s.type === 'arrow') { const [a, b] = s.pts, ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-        g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
+        // the shaft stops inside the head: its round end would otherwise poke out past the tip and blunt it
+        const c = Math.cos(ang), sn = Math.sin(ang), len = Math.hypot(b[0] - a[0], b[1] - a[1]), back = Math.min(10, len);
+        g.beginPath(); g.moveTo(...a); g.lineTo(b[0] - back * c, b[1] - back * sn); g.stroke();
         g.beginPath(); g.moveTo(...b); g.lineTo(b[0] - 16 * Math.cos(ang - .45), b[1] - 16 * Math.sin(ang - .45)); g.lineTo(b[0] - 16 * Math.cos(ang + .45), b[1] - 16 * Math.sin(ang + .45)); g.closePath(); g.fill(); }
       if (s.n) { const [x, y] = s.pts[0]; badge(x, y, s.n); }
     }
