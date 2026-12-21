@@ -53,17 +53,31 @@ section{position:absolute;inset:0;display:none}section.on{display:block}
 .lb.big{font-size:13px;font-weight:600;background:#111;color:#fff}
 .lb.dm{font:400 11px var(--mono);background:#2A5FFF;color:#fff;padding:1px 5px}
 .float{position:absolute;z-index:5;background:var(--panel);border:1px solid var(--rule);border-radius:9px;box-shadow:0 2px 10px #0002;-webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6)}
-#controls{left:12px;top:12px;padding:4px 8px 8px;max-width:min(560px,calc(100% - 24px))}
+#controls{position:absolute;inset:0;z-index:5;pointer-events:none}
+.ctl{width:240px;padding:0 8px 6px;pointer-events:auto;box-sizing:border-box}.ctl.drag{z-index:7;box-shadow:0 10px 30px #0005}
+.ctl .ph{cursor:grab;gap:7px;min-height:30px;padding:4px 0}.ctl.drag .ph{cursor:grabbing}
+.ctl .ph::before{content:'';width:9px;height:15px;flex:none;opacity:.5;background:radial-gradient(circle,currentColor 1.1px,transparent 1.5px) 0 0/4.5px 5px}
+.ctl .ph>span{flex:none}.ctl .ph em{flex:1;min-width:0;font:12px var(--f);letter-spacing:0;text-transform:none;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctl .ph em small{font:11px var(--mono);color:var(--mid)}
+.ctl .sc{max-height:min(260px,50vh);overflow:auto;padding:1px 1px 0}
+.vrow{display:block;width:100%;text-align:left;border:0;background:none;color:var(--ink);font:12.5px var(--f);padding:3px 7px;border-radius:5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vrow:hover{background:light-dark(#2B1B120d,#ffffff10)}.vrow[aria-pressed=true]{background:var(--acc);color:#fff}
+.gh{display:flex;font:600 9.5px var(--f);letter-spacing:.07em;text-transform:uppercase;color:var(--mid);margin:6px 2px 1px}.gh:first-child{margin-top:1px}
+.gh span{margin-left:auto;text-transform:none;letter-spacing:0;font:500 10.5px var(--f)}.gh button{border:0;background:none;color:var(--mid);font:inherit;padding:0 2px;cursor:pointer}.gh button:hover{color:var(--ink)}
+.cbx{display:flex;align-items:center;gap:7px;width:100%;border:0;background:none;color:var(--ink);text-align:left;padding:2px 4px;font:12px/18px var(--f);border-radius:4px;cursor:pointer}
+.cbx:hover{background:light-dark(#2B1B120a,#ffffff0c)}.cbx small{margin-left:auto;font:9.5px var(--mono);color:var(--mid)}
+.cbx i{width:12px;height:12px;border-radius:3px;border:1.5px solid var(--chipb);background:var(--chip);display:grid;place-items:center;flex:none;transition:background .15s,border-color .15s}
+.cbx[aria-pressed=true] i{background:var(--acc2);border-color:var(--acc2)}
+.cbx[aria-pressed=true] i::after{content:'';width:6px;height:3px;border:1.8px solid var(--acc2ink);border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
+.ctl .chips{display:flex;flex-wrap:wrap;gap:4px;padding:2px 2px 4px}
+.ctl .sl{display:grid;grid-template-columns:1fr 42px;gap:0 6px;padding:3px 3px}.ctl .sl .sub{grid-column:1/3;margin:0}.ctl .track{width:auto}
 .ph{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;border:0;background:none;color:var(--mid);font:600 11.5px var(--f);letter-spacing:.06em;text-transform:uppercase;padding:4px 0 6px;min-height:34px;cursor:pointer;text-align:left}
-.ph:hover{color:var(--ink)}.ph i{font-style:normal;font-size:14px;width:26px;height:26px;border-radius:7px;display:grid;place-items:center;background:light-dark(#2B1B1212,#ffffff14);transition:transform .28s ease,background .15s}
-.ph:hover i{background:light-dark(#2B1B1222,#ffffff24)}.float.min .ph i{transform:rotate(-90deg)}
+.ph:hover{color:var(--ink)}.ph i{font-style:normal;width:16px;height:16px;flex:none;display:grid;place-items:center;transition:transform .28s ease}
+.float.min .ph i{transform:rotate(-90deg)}
 .pb{display:grid;grid-template-rows:1fr;opacity:1;transition:grid-template-rows .3s ease,opacity .22s ease}.pb>.pi{overflow:hidden;min-height:0}
-#controls .pi{display:grid;gap:6px}.float.min .pb{grid-template-rows:0fr;opacity:0}
-.float{transition:width .3s ease,max-width .3s ease,padding .3s ease}.float.min{padding-bottom:2px}#info.min{width:140px}#controls.min{max-width:150px}
+.float.min .pb{grid-template-rows:0fr;opacity:0}
+.float{transition:width .3s ease,max-width .3s ease,padding .3s ease}.float.min{padding-bottom:2px}#info.min{width:140px}
 .float.min .ph{padding-bottom:2px}.ph svg{display:block}
-#controls:empty{display:none}
-.grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-.grp b{font:600 10.5px var(--f);letter-spacing:.06em;text-transform:uppercase;color:var(--mid);width:52px}
 .chip{border:1px solid var(--chipb);background:var(--chip);color:var(--ink);font:12px var(--f);padding:3px 9px;border-radius:5px;cursor:pointer;transition:background .18s ease,border-color .18s ease,color .18s ease,transform .12s ease}.chip:active{transform:scale(.94)}.chip.go{background:var(--acc);border-color:var(--acc);color:#fff}
 .chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
 .chip.go{background:var(--acc2);border-color:var(--acc2);color:var(--acc2ink);font-weight:600}
@@ -96,6 +110,7 @@ canvas.markup{position:absolute;inset:0;width:100%;height:100%;pointer-events:no
 #toast{position:fixed;left:50%;transform:translateX(-50%);top:54px;z-index:21;padding:8px 14px;font-size:12.5px}
 input.ren{font:600 13px var(--f);width:100%;padding:2px 4px;margin:8px 10px 0;width:calc(100% - 20px)}
 #info{right:12px;top:12px;width:280px;max-height:calc(100% - 24px);overflow:auto;padding:4px 12px 10px;font-size:12px}
+#info .ph{min-height:30px;padding:4px 0}#info.min{padding-top:0;padding-bottom:2px}   /* same height as the control cards */
 #info:empty{display:none}
 #info h3{margin:0 0 2px;font-size:14px}#info .k{color:var(--mid)}#info dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:8px 0}#info dd{margin:0}
 #info .pb i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
@@ -132,7 +147,7 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mid)
 <main>
   <section id="preview" class="on">
     <div id="stage"><div id="empty">Open an item from the Library or a project,<br>or ask Claude Code to open one.</div></div>
-    <div id="controls" class="float"></div>
+    <div id="controls"></div>
     <div id="info" class="float"></div>
     <div id="err" class="float"></div>
     <div id="markbar" class="float"></div>

@@ -3,6 +3,12 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.11 — 2026-12-21
+- The controls are four small cards instead of one big panel: View, Layers, Options and Sliders. Drag a card by its header to put them in a row along the top, in a column, or anywhere; they snap to each other and the app remembers where you left them.
+- Folded, a card still shows its state: the current view, or how many layers are on. Opening a card in a column moves the cards under it down.
+- Layers are sorted under 3D model, 2D plans and Annotations, each with "all · none". Plans you drop in go to 2D plans by themselves; a model can put its own drawings there too (the Claude plugin knows how).
+- Drawn arrows end in a sharp point.
+
 ## 0.2.10 — 2026-12-18
 - The app has a new internal ID (`com.viewainius.app`). After updating, macOS may ask once more for access to Documents and to Terminal, and panels you collapsed open again. Your models and settings are untouched.
 - Uninstalling with Homebrew (`brew uninstall --zap`) now also removes the app's caches and preferences.

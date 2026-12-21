@@ -75,6 +75,8 @@ export default async function build(ctx) {
           toggle, choice, slider, clipping } = ctx;
   const { V, M, box, bb, pipe, run, disc, dome, tex, face, bake } = kit;
   const g = layer('main', 'Body');                    // a group the user can show/hide; 'dims' is the dimension layer
+  layer('plan_gf', 'Plan: ground floor', { group: 'plans', visible: false });   // group: the app's heading for it:
+  // 'model' (default), 'plans' (any 2D plan or drawing you draw yourself; underlays are 'plans' by themselves), 'notes', or your own text
   bb(-0.2, 0, -0.6, 0.2, 0.088, 0, M('#c3c6c9'), g);   // box from corner to corner
   box(w, h, d, M('#888'), x, y, z, g);                  // box by size and centre
   pipe([x, y, z], [x2, y2, z2], 0.05, M('#36c'), g);    // straight pipe, radius

@@ -50,8 +50,9 @@ export interface Ctx {
   /** Current language key, e.g. 'en'. */
   readonly lang: string;
 
-  /** A group the user can show or hide. Same key returns the same group. 'dims' is the dimension layer. */
-  layer(key: string, name?: Text, options?: { visible?: boolean }): Group;
+  /** A group the user can show or hide. Same key returns the same group. 'dims' is the dimension layer.
+   *  group: the heading the app lists it under: 'model' (the default), 'plans' (2D plans and drawings), 'notes' (annotations), or any other text for a heading of its own. The layer's first call decides; an underlay that makes its own layer puts it under 'plans'. */
+  layer(key: string, name?: Text, options?: { visible?: boolean; group?: 'model' | 'plans' | 'notes' | (string & {}) }): Group;
   setLayer(key: string, on: boolean): void;
   layerVisible(key: string): boolean;
   /** Text label at a position. when: return false to hide it (e.g. when its part is cut away). */

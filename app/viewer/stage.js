@@ -76,12 +76,16 @@ export function createStage(el, { base = '/ws/' } = {}) {
     if (typeof fn !== 'function') { const e = new Error('model.js must `export default function build(ctx)`'); e.where = `${dir}/model.js`; throw e; }
     const text = x => { if (x && typeof x === 'object' && !Array.isArray(x)) Object.keys(x).forEach(k => m.langs.add(k)); return x; };
     const layerGroups = new Map();
-    const layer = (key, name, { visible = true } = {}) => {
+    // group: the heading the app lists the layer under ('model', 'plans', 'notes' or any text); the layer's first call decides
+    const layer = (key, name, { visible = true, group } = {}) => {
+      const known = m.layers.get(key);
       if (layerGroups.has(key)) return layerGroups.get(key);
       const g = new THREE.Group(); g.name = key; g.userData.layer = key; root.add(g); layerGroups.set(key, g);
-      let L = m.layers.get(key); if (!L) m.layers.set(key, L = { key, name: text(name) || { main: 'Model', dims: 'Dimensions' }[key] || key, groups: [], visible });
+      let L = known; if (!L) m.layers.set(key, L = { key, name: text(name) || { main: 'Model', dims: 'Dimensions' }[key] || key, groups: [], visible, group: group || (key === 'dims' ? 'notes' : 'model') });
       g.visible = L.visible; L.groups.push(g); return g;
     };
+    // the file type a plan came from (DWG, PDF, ...), shown next to its layer
+    const plansTag = (key, source) => { const L = m.layers.get(key), ext = /\.([a-z0-9]+)$/i.exec(source || '')?.[1]; if (L && ext && !L.tag) L.tag = ext.toUpperCase(); };
     // label(text | {en, lv} | lang => text, [x, y, z], { layer, style: 'sm' | 'big' | 'dm' | '', when: () => bool })
     const label = (txt, pos, { layer: lk = 'main', style = 'sm', when } = {}) => {
       if (!labels) return null; const e = document.createElement('div'); e.className = 'lb ' + style;
@@ -140,7 +144,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
           const map = await new THREE.TextureLoader().loadAsync(`${u.replace(/[^/]+$/, meta.image)}?v=${stamp}`); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
           const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map, transparent: true, opacity, depthWrite: false }));
           pic.position.set(w / 2, 0, -d / 2); pic.name = meta.source; pic.renderOrder = -1; pic.userData.src = `${dir}/${rel} · picture`; g.add(pic);
-          layer(lk, name).add(g); g.userData.meta = { ...meta, size_m: [w, d] }; return g;
+          layer(lk, name, { group: 'plans' }).add(g); plansTag(lk, meta.source); g.userData.meta = { ...meta, size_m: [w, d] }; return g;
         }
         const bin = new Float32Array(await fetch(`${u.replace(/\.json$/, '.bin')}?v=${stamp}`).then(r => r.arrayBuffer()));
         const ink = c => { const k = new THREE.Color(c), hsl = {}; k.getHSL(hsl); return hsl.s < 0.15 ? new THREE.Color('#2b2a28') : k; };   // white/grey CAD lines -> dark ink on the light ground
@@ -152,7 +156,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
           const line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: ink(L.color), transparent: true, opacity, depthWrite: false }));
           line.name = L.name; line.renderOrder = -1; line.userData.src = `${dir}/${rel} · layer ${L.name}`; g.add(line);
         }
-        layer(lk, name).add(g); g.userData.meta = meta; return g;
+        layer(lk, name, { group: 'plans' }).add(g); plansTag(lk, meta.source); g.userData.meta = meta; return g;
       },
     };
     await fn(ctx);

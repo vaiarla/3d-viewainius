@@ -44,6 +44,8 @@ The owner is not a developer. Explain the why, flag bad ideas directly, ask when
 10. **Never delete the user's work.** Library items and projects go to `.trash/`; the owner's originals in `Library/` and `Projects/` are read-only.
 11. **One code review per pull request, then stop** (adopted 2026-12-18 from the owner's other projects). Every pull request with code gets one review (`/code-review`) before it is called ready; say in the pull request what it found. Verify each finding, fix only those that are real and blocking (a privacy or data leak, loss of the user's work, a broken core flow, a broken safety gate), and write the rest into `docs/bugs.md` as OPEN with the reason. No second round because "the fixes are new code": only when a fix replaced the core logic and nobody can name what is still wrong, or when the owner asks. A docs-only pull request skips both `bin/ci` and the review.
 
+12. **Mockup before any new UI element** (owner, 2026-12-21). Before building a new or reshaped panel, control, dialog or button, show the owner a mockup and wait for a yes. A local mockup goes in `~/Downloads/` (a clickable HTML file in the app's own colours, plus a screenshot you have looked at); if it has to be online, make it an artifact instead. Never put mockups in the repository.
+
 **Records** (update in the same change, write each fact once):
 - `CHANGELOG.md`: what changed for a user, per version, at most 12 lines.
 - `docs/private/devlog.md` (private notes): decisions and lessons per session, at most 20 lines. Read the top entry at session start.

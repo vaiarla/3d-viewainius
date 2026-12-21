@@ -40,7 +40,9 @@ and why it does not fit before building another.
 |---|---|
 | Geometry in a model | `kit.js` helpers (box, bb, pipe, run, disc, dome, tex, face, bake) |
 | Anything a model can call | `ctx` in `stage.js`; documented in `model.d.ts` and the plugin's `SKILL.md` (a test keeps them in step) |
-| A floating panel that collapses | `panel(id, title, body)` in `main.js` |
+| A floating panel that collapses, with a one-line summary in its header | `panel(id, title, body, { sum, folded })` in `main.js` |
+| Floating cards the user drags, snaps and stacks (positions remembered) | `createCards(area)` in `cards.js`; the control cards are built by `buildControls()` in `main.js` |
+| Which heading a layer is listed under | the layer's `group` (`layer(key, name, { group })` in `stage.js`; underlays are `'plans'`) |
 | A short message to the user | `toast(msg, ms)` in `main.js` |
 | A modal (setup, plugins) | the `.pbox` / `.phd` markup and styles in `index.html` |
 | Buttons, chips, colours | the CSS variables and `.chip`, `.hbtn` classes at the top of `index.html`: no new colours |
