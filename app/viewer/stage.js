@@ -221,11 +221,11 @@ export function createStage(el, { base = '/ws/' } = {}) {
     const v = model?.views.find(v => v.key === key) || defaultView(model.box);
     if (!cameraOnly) { v.go?.(); hooks.changed?.(); }
     const smooth = !instant && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    ctl.setLookAt(...v.pos, ...v.target, smooth); if (!smooth) ctl.update(0); dirty = true;
+    ctl.setFocalOffset(0, 0, 0, false); ctl.setLookAt(...v.pos, ...v.target, smooth); if (!smooth) ctl.update(0); dirty = true;
   }
   function getCamera() { const r = n => Math.round(n * 1000) / 1000;
     return { pos: ctl.getPosition(new THREE.Vector3()).toArray().map(r), target: ctl.getTarget(new THREE.Vector3()).toArray().map(r) }; }
-  function setCamera(c) { ctl.setLookAt(...c.pos, ...c.target, false); ctl.update(0); dirty = true; }
+  function setCamera(c) { ctl.setFocalOffset(0, 0, 0, false); ctl.setLookAt(...c.pos, ...c.target, false); ctl.update(0); dirty = true; }
   function setLayer(key, on) { const L = model?.layers.get(key); if (!L) return; L.visible = on; L.groups.forEach(g => g.visible = on); dirty = true; }
   function setLabels(on) { labelsOn = on; dirty = true; }
   async function setControl(key, value) {
@@ -247,9 +247,26 @@ export function createStage(el, { base = '/ws/' } = {}) {
       items: [...new Set(model.items)], warnings, camera: getCamera() };
   }
 
+  // ---------- turning: a left-drag that starts on the model turns around the spot under the mouse ----------
+  // (as in SketchUp and Fusion). setOrbitPoint keeps the picture still by giving the camera a focal offset; once the
+  // camera comes to rest the offset is folded back into a plain position and target, which is all the rest of the app
+  // (views, saved camera, status) knows about. A drag that starts on empty space turns around the target as before.
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target !== R.domElement || !ctl.enabled || ctl.active) return;
+    const h = hitAt(e.clientX, e.clientY); if (h) ctl.setOrbitPoint(h.point.x, h.point.y, h.point.z);
+  }, true);   // capture: before camera-controls starts the drag
+  const off = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3();
+  ctl.addEventListener('rest', () => {
+    if (ctl.getFocalOffset(off).lengthSq() < 1e-12) return;
+    const d = cam.position.distanceTo(ctl.getTarget(at)); cam.getWorldDirection(dir);
+    const p = cam.position.clone(), t = p.clone().addScaledVector(dir, d);
+    ctl.setFocalOffset(0, 0, 0, false); ctl.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, false); ctl.update(0); dirty = true;
+  });
+
   // ---------- picking: what is under a screen point ----------
   const ray = new THREE.Raycaster();
-  function pick(clientX, clientY) {
+  // the nearest visible surface under a screen point (hidden layers, dimensions, glass and cut-away parts don't count)
+  function hitAt(clientX, clientY) {
     if (!model) return null;
     const rc = R.domElement.getBoundingClientRect();
     ray.setFromCamera({ x: (clientX - rc.left) / rc.width * 2 - 1, y: -(clientY - rc.top) / rc.height * 2 + 1 }, cam);
@@ -261,7 +278,10 @@ export function createStage(el, { base = '/ws/' } = {}) {
       const planes = R.localClippingEnabled ? mats.flatMap(mt => mt.clippingPlanes || []) : [];
       return planes.every(pl => pl.distanceToPoint(h.point) >= 0);
     });
-    const h = hits[0]; if (!h) return null;
+    return hits[0] || null;
+  }
+  function pick(clientX, clientY) {
+    const h = hitAt(clientX, clientY); if (!h) return null;
     const o = h.object, r = n => Math.round(n * 1000) / 1000;
     // where it was made: per triangle range for baked meshes, else per mesh
     let src = o.userData.src, box = new THREE.Box3();
