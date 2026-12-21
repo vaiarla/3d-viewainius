@@ -69,3 +69,9 @@ Status: FIXED 2026-12-18 · Severity: medium · Found: 2026-12-18 (code review)
 - **Cause:** `claude-plugin/hooks/tell-app.sh` picked its fields anywhere in the hook's input and stopped at the first `"` inside a value.
 - **Fix:** the input is cut at the first field that holds a message or tool data before the five fields are picked; values may hold escaped characters.
 - **Test:** `the plugin hook script passes on only what the app needs` in `app/test/server.test.mjs`.
+
+## BUG-011 — A model's own setLayer() during its build changes the previous model, not the new one
+Status: OPEN · Severity: medium · Found: 2026-12-21 (testing the control cards)
+- **Symptom:** a model that hides a layer while it builds (`setLayer('plan_gf', false)` at the end of `build`) shows that layer anyway on a fresh start; on a reload it can look right only because the previous model got the change and its layer state was carried over.
+- **Cause:** `ctx.setLayer` in `app/viewer/stage.js` calls the stage's `setLayer()`, which looks the key up in the model on screen (`model`), not in the one being built (`m`).
+- **Why open:** found while building the control cards; a separate change (rule 7). The workaround in a model is `layer(key, name, { visible: false })`.

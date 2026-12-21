@@ -32,3 +32,8 @@ test('SKILL.md mentions every kit helper and the main ctx functions', () => {
   const main = ['layer', 'label', 'dim', 'view', 'info', 'place', 'loadGLB', 'underlay', 'onFrame', 'toggle', 'choice', 'slider', 'clipping'];
   assert.deepEqual([...kitNames, ...main].filter(n => !new RegExp(`\\b${n}\\b`).test(skill)), []);
 });
+test('the layer group option is in the code, the types and the skill', () => {
+  assert.match(stage, /const layer = \(key, name, \{[^}]*\bgroup\b/);
+  assert.match(iface('Ctx'), /layer\(key: string, name\?: Text, options\?: \{[^}]*\bgroup\?/);
+  assert.match(skill, /\{ group: 'plans'/);
+});

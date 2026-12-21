@@ -3,6 +3,7 @@
 import { createStage, whereFrom } from './stage.js';
 import { createMarkup } from './markup.js';
 import { createNapkin } from './napkin.js';
+import { createCards } from './cards.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -66,35 +67,51 @@ function saveThumb(dir) {
 
 // ---------- floating panels: collapse to a title bar, remembered between sessions ----------
 const collapsed = JSON.parse(localStorage.getItem('collapsed') || '{}');
-const panel = (id, title, body) => { const el = $('#' + id); el.classList.toggle('min', !!collapsed[id]);
-  el.innerHTML = `<button class="ph" data-collapse="${id}" title="Collapse or expand"><span>${esc(title)}</span><i><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4"/></svg></i></button><div class="pb"><div class="pi">${body}</div></div>`; };
+// sum: one line shown in the header (what is chosen, how many are on), so a folded panel still says its state
+const panel = (id, title, body, { sum, folded = false } = {}) => { const el = $('#' + id); el.classList.toggle('min', collapsed[id] ?? folded);
+  el.innerHTML = `<button class="ph" data-collapse="${id}" title="Collapse or expand"><span>${esc(title)}</span>${sum != null ? `<em>${sum}</em>` : ''}<i><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4"/></svg></i></button><div class="pb"><div class="pi">${body}</div></div>`; };
 document.addEventListener('click', e => { const b = e.target.closest('[data-collapse]'); if (!b) return; const id = b.dataset.collapse;
-  collapsed[id] = !collapsed[id]; localStorage.setItem('collapsed', JSON.stringify(collapsed));
+  collapsed[id] = !$('#' + id).classList.contains('min'); localStorage.setItem('collapsed', JSON.stringify(collapsed));
   $('#' + id).classList.toggle('min', collapsed[id]); });
 
 // ---------- neutral controls, generated from what the model declares ----------
+// Four cards the user arranges (cards.js): View, Layers, Options, Sliders. A card with nothing in it is hidden.
+const cards = createCards($('#controls'));
+const GROUPS = { model: '3D model', plans: '2D plans', notes: 'Annotations' };
+let activeView = null;
 function buildControls() {
   const m = stage.model, el = $('#controls');
   const views = m.views.length ? m.views : [{ key: '', name: 'Fit' }];
-  const layers = [...m.layers.values()];
+  activeView = views[0].key ?? '';
   const hasLabels = (() => { let n = 0; m.root.traverse(o => { if (o.userData.isLabel && o.userData.style !== 'dm') n++; }); return n > 0; })();
-  const ctl = c => c.type === 'toggle' ? `<button class="chip" data-c="${esc(c.key)}" aria-pressed="${c.value}">${esc(T(c.name))}</button>`
-    : c.type === 'choice' ? `<span class="sub">${esc(T(c.name))}</span>${c.options.map(([k, n]) => `<button class="chip" data-c="${esc(c.key)}" data-val="${esc(k)}" aria-pressed="${c.value === k}">${esc(T(n))}</button>`).join('')}`
+  const box = (attr, name, tag = '') => `<button class="cbx" ${attr}><i></i>${esc(name)}${tag ? `<small>${esc(tag)}</small>` : ''}</button>`;
+  // layers by heading: 3D model, 2D plans, annotations, then any heading a model named itself
+  const groups = new Map(Object.keys(GROUPS).map(k => [k, []]));
+  for (const L of m.layers.values()) { const g = L.group || 'model'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(box(`data-l="${esc(L.key)}"`, T(L.name), L.tag)); }
+  if (hasLabels) groups.get('notes').push(box('data-l="__labels"', 'Labels'));
+  const filled = [...groups].filter(([, rows]) => rows.length);
+  const layersHtml = filled.map(([g, rows]) => (filled.length > 1 ? `<div class="gh">${esc(GROUPS[g] || g)}${rows.length > 2 ? `<span><button data-all>all</button>·<button data-none>none</button></span>` : ''}</div>` : '') + `<div class="g">${rows.join('')}</div>`).join('');
+  const ctl = c => c.type === 'toggle' ? box(`data-c="${esc(c.key)}"`, T(c.name))
+    : c.type === 'choice' ? `<div class="gh">${esc(T(c.name))}</div><div class="chips">${c.options.map(([k, n]) => `<button class="chip" data-c="${esc(c.key)}" data-val="${esc(k)}">${esc(T(n))}</button>`).join('')}</div>`
     : `<div class="sl"><span class="sub">${esc(T(c.name))}</span><div class="track">${(c.range ? [0, 1] : [1]).map(i => `<input type="range" data-c="${esc(c.key)}" data-end="${i}" min="${c.min}" max="${c.max}" step="${c.step}">`).join('')}</div><output></output></div>`;
-  const toggles = m.controls.filter(c => c.type === 'toggle'), others = m.controls.filter(c => c.type !== 'toggle');
-  panel('controls', 'Controls',
-    `<div class="grp"><b>View</b>${views.map((v, i) => `<button class="chip" data-v="${esc(v.key ?? '')}" aria-pressed="${i === 0}">${esc(T(v.name))}</button>`).join('')}</div>` +
-    `<div class="grp"><b>Show</b>${layers.map(L => `<button class="chip" data-l="${esc(L.key)}" aria-pressed="${L.visible}">${esc(T(L.name))}</button>`).join('')}` +
-      (hasLabels ? `<button class="chip" data-l="__labels" aria-pressed="${stage.labelsOn}">Labels</button>` : '') + toggles.map(ctl).join('') + `</div>` +
-    others.map(c => `<div class="grp"><b></b>${ctl(c)}</div>`).join('') +
-    (m.langs.size > 1 ? `<div class="grp"><b>Lang</b>${[...m.langs].map(l => `<button class="chip" data-lang="${l}" aria-pressed="${stage.lang === l}">${l.toUpperCase()}</button>`).join('')}</div>` : ''));
+  const options = m.controls.filter(c => c.type !== 'slider'), sliders = m.controls.filter(c => c.type === 'slider');
+  const lang = m.langs.size > 1 ? `<div class="gh">Language</div><div class="chips">${[...m.langs].map(l => `<button class="chip" data-lang="${l}" aria-pressed="${stage.lang === l}">${l.toUpperCase()}</button>`).join('')}</div>` : '';
+  const card = id => `<div id="${id}" class="float ctl"></div>`;
+  el.innerHTML = ['ctl-view', 'ctl-layers', 'ctl-options', 'ctl-sliders'].map(card).join('');
+  panel('ctl-view', 'View', `<div class="sc">${views.map(v => `<button class="vrow" data-v="${esc(v.key ?? '')}">${esc(T(v.name))}</button>`).join('')}</div>`, { sum: '', folded: true });
+  if (filled.length) panel('ctl-layers', 'Layers', `<div class="sc">${layersHtml}</div>`, { sum: '' }); else $('#ctl-layers').hidden = true;
+  if (options.length || lang) panel('ctl-options', 'Options', `<div class="sc">${options.map(ctl).join('')}${lang}</div>`, { sum: '' }); else $('#ctl-options').hidden = true;
+  if (sliders.length) panel('ctl-sliders', 'Sliders', `<div class="sc">${sliders.map(ctl).join('')}</div>`, { sum: '' }); else $('#ctl-sliders').hidden = true;
   el.onclick = e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if ('v' in b.dataset) { el.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-pressed', x === b)); stage.goView(b.dataset.v || null); }
-    if ('l' in b.dataset) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on);
+    const b = e.target.closest('button'); if (!b || b.closest('.ph')) return;
+    if ('v' in b.dataset) { activeView = b.dataset.v; stage.goView(b.dataset.v || null); }
+    if ('l' in b.dataset) { const on = b.getAttribute('aria-pressed') !== 'true';
       if (b.dataset.l === '__labels') stage.setLabels(on); else stage.setLayer(b.dataset.l, on); }
+    if ('all' in b.dataset || 'none' in b.dataset) b.closest('.gh').nextElementSibling.querySelectorAll('[data-l]').forEach(x => {
+      if (x.dataset.l === '__labels') stage.setLabels('all' in b.dataset); else stage.setLayer(x.dataset.l, 'all' in b.dataset); });
     if ('c' in b.dataset) { const c = m.controls.find(c => c.key === b.dataset.c); stage.setControl(c.key, c.type === 'toggle' ? !c.value : b.dataset.val); }
-    if ('lang' in b.dataset) { stage.setLang(b.dataset.lang); buildControls(); buildInfo(current); }
+    if ('lang' in b.dataset) { stage.setLang(b.dataset.lang); buildControls(); buildInfo(current); return; }
+    syncControls();
   };
   el.oninput = e => { const i = e.target; if (!i.dataset.c) return; const c = stage.model.controls.find(c => c.key === i.dataset.c);
     if (!c?.range) return stage.setControl(c.key, +i.value);
@@ -102,18 +119,29 @@ function buildControls() {
     if (v[0] > v[1]) v[+i.dataset.end] = v[1 - i.dataset.end];   // handles stop at each other
     stage.setControl(c.key, v); };
   syncControls();
+  cards.layout();
 }
-// a model or a view changed a control or layer itself: update the buttons
+// a model, a view or Claude changed a control, layer or view: update the cards and their one-line summaries
 function syncControls() {
   const m = stage.model, el = $('#controls'); if (!m) return;
-  el.querySelectorAll('[data-l]').forEach(b => { if (b.dataset.l !== '__labels') b.setAttribute('aria-pressed', m.layers.get(b.dataset.l)?.visible ?? false); });
+  el.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === activeView));
+  el.querySelectorAll('[data-l]').forEach(b => b.setAttribute('aria-pressed', b.dataset.l === '__labels' ? stage.labelsOn : m.layers.get(b.dataset.l)?.visible ?? false));
   el.querySelectorAll('[data-c]').forEach(b => { const c = m.controls.find(c => c.key === b.dataset.c); if (!c) return;
     if (b.tagName === 'INPUT') { const v = c.range ? c.value : [c.min, c.value], pct = x => (x - c.min) / (c.max - c.min) * 100;
       b.value = c.range ? v[+b.dataset.end] : c.value; const t = b.parentElement;
       t.style.setProperty('--lo', pct(v[0]) + '%'); t.style.setProperty('--hi', pct(v[1]) + '%');
       t.nextElementSibling.textContent = c.format ? c.format(c.value) : c.value; }
     else b.setAttribute('aria-pressed', c.type === 'toggle' ? c.value : c.value === b.dataset.val); });
+  const sum = (id, html) => { const s = $(`#${id} .ph em`); if (s) s.innerHTML = html; };
+  const on = sel => { const all = [...el.querySelectorAll(sel)]; return `<small>${all.filter(b => b.getAttribute('aria-pressed') === 'true').length}/${all.length} on</small>`; };
+  sum('ctl-view', esc(el.querySelector('[data-v][aria-pressed=true]')?.textContent ?? ''));
+  sum('ctl-layers', on('.cbx[data-l]'));
+  const toggles = el.querySelectorAll('#ctl-options .cbx[data-c]').length;
+  sum('ctl-options', toggles ? on('#ctl-options .cbx[data-c]') : '');
+  sum('ctl-sliders', `<small>${m.controls.filter(c => c.type === 'slider').length}</small>`);
 }
+// Claude or bin/viewer switched the view
+function showView(key) { activeView = key || ''; syncControls(); }
 
 async function buildInfo(dir) {
   const meta = await fetch(`/ws/${dir}/${dir.startsWith('projects/') ? 'project' : 'item'}.json`).then(r => r.ok ? r.json() : {}).catch(() => ({}));
@@ -318,7 +346,7 @@ function connect() {
       if (stage.model) { const r = stage.report(), md = stage.model;
         sessionStorage.setItem('cam', JSON.stringify({ dir: current, cam: r.camera, controls: r.controls, lang: r.lang, layers: Object.fromEntries([...md.layers.values()].map(L => [L.key, L.visible])) })); }
       location.reload(); }
-    if (m.type === 'view' && stage.model) { stage.goView(m.key || null, true); document.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === (m.key || ''))); }
+    if (m.type === 'view' && stage.model) { stage.goView(m.key || null, true); showView(m.key); }
     if (m.type === 'control' && stage.model) stage.setControl(m.key, m.value === 'true' ? true : m.value === 'false' ? false : isNaN(+m.value) ? m.value : +m.value);
     if (m.type === 'layer' && stage.model) { stage.setLayer(m.key, m.value !== 'false'); syncControls(); }
     if (m.type === 'tab') { tab(m.name); if (m.name !== 'preview') refreshLists(); }
