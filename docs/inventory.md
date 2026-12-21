@@ -46,6 +46,7 @@ and why it does not fit before building another.
 | A short message to the user | `toast(msg, ms)` in `main.js` |
 | A modal (setup, plugins) | the `.pbox` / `.phd` markup and styles in `index.html` |
 | Buttons, chips, colours | the CSS variables and `.chip`, `.hbtn` classes at the top of `index.html`: no new colours |
+| The visible surface under a screen point (raw hit) / with where it was made in model.js | `hitAt()` / `stage.pick()` in `stage.js` |
 | A picture of the view | `stage.snapshot()` (current camera), `stage.snapshotView()` (a named view, state restored) |
 | Selecting and drawing on the view (pointing at parts of the model) | `markup.js` |
 | A blank sheet to sketch on (the napkin) | `napkin.js`, drawing by the `signature_pad` library; told to Claude by `napkinText()` in `server.mjs` |

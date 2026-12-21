@@ -75,3 +75,9 @@ Status: OPEN · Severity: medium · Found: 2026-12-21 (testing the control cards
 - **Symptom:** a model that hides a layer while it builds (`setLayer('plan_gf', false)` at the end of `build`) shows that layer anyway on a fresh start; on a reload it can look right only because the previous model got the change and its layer state was carried over.
 - **Cause:** `ctx.setLayer` in `app/viewer/stage.js` calls the stage's `setLayer()`, which looks the key up in the model on screen (`model`), not in the one being built (`m`).
 - **Why open:** found while building the control cards; a separate change (rule 7). The workaround in a model is `layer(key, name, { visible: false })`.
+
+## BUG-012 — Every drag on the model starts with a raycast of the whole model
+Status: OPEN · Severity: low · Found: 2026-12-21 (code review of turning around the spot under the mouse)
+- **Symptom:** on a very large model (an imported STEP near the 500 k triangle budget, or more) the start of each turn may lag by tens of milliseconds.
+- **Cause:** `hitAt()` in `app/viewer/stage.js` runs on every left mouse-down to find the turning point, and Three's raycaster tests every triangle (no acceleration structure).
+- **Why open:** the models in use (up to about 45 k triangles) turn without a noticeable delay. A fix would add a BVH (`three-mesh-bvh`, maintained, MIT) or raycast only large models' bounding boxes.
