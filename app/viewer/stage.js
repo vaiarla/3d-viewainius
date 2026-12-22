@@ -225,9 +225,9 @@ export function createStage(el, { base = '/ws/' } = {}) {
          L.visible = o.visible; L.groups.forEach(g => g.visible = o.visible); } });
       next.controls.forEach(c => { const o = old.controls.find(x => x.key === c.key && x.type === c.type); if (o) c.value = o.value; });
     }
-    if (old && !keepCamera) look.setCut(null);   // another model: the cut was made for this one
     // control callbacks run before the swap: if one throws, the last good model stays on screen
     try { for (const c of next.controls) await c.fn?.(c.value); } catch (e) { dispose(next.root); throw e; }
+    if (old && !keepCamera) look.setCut(null);   // another model: the cut was made for the old one
     if (old) { look.strip(); scene.remove(old.root); dispose(old.root); }
     clearSelection();
     if (!next.langs.has(lang)) lang = next.langs.has('en') || !next.langs.size ? 'en' : [...next.langs][0];
@@ -239,7 +239,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   }
   function goView(key, instant, { cameraOnly = false, quiet = cameraOnly } = {}) {   // quiet: the camera comes back after a picture   // cameraOnly: pictures move the camera, never the model's state
     const v = model?.views.find(v => v.key === key) || defaultView(model.box);
-    if (!cameraOnly) { v.go?.(); hooks.changed?.(); }
+    if (!cameraOnly) { if (v.go) { look.strip(); try { v.go(); } finally { look.dress(); } } hooks.changed?.(); }
     fly(v.pos, v.target, instant, quiet);
   }
   function fly(pos, target, instant, quiet) {
@@ -316,7 +316,8 @@ export function createStage(el, { base = '/ws/' } = {}) {
   function aim(clientX, clientY) { const rc = R.domElement.getBoundingClientRect();
     ray.setFromCamera({ x: (clientX - rc.left) / rc.width * 2 - 1, y: -(clientY - rc.top) / rc.height * 2 + 1 }, cam); }
   // the nearest visible surface under a screen point (hidden layers, dimensions, glass and cut-away parts don't count)
-  function hitAt(clientX, clientY) {
+  // whole: also what a section cut took away
+  function hitAt(clientX, clientY, whole = false) {
     if (!model) return null;
     aim(clientX, clientY);
     const hits = ray.intersectObject(model.root, true).filter(h => {
@@ -325,16 +326,17 @@ export function createStage(el, { base = '/ws/' } = {}) {
       const mats = Array.isArray(h.object.material) ? h.object.material : [h.object.material];
       if (mats.some(mt => mt.transparent && mt.opacity < 0.3)) return false;   // see through glass
       const planes = R.localClippingEnabled ? mats.flatMap(mt => mt.clippingPlanes || []) : [];
-      return planes.every(pl => pl.distanceToPoint(h.point) >= 0);
+      return planes.every(pl => (whole && pl === look.plane) || pl.distanceToPoint(h.point) >= 0);
     });
+    const face = !whole && look.capHit(ray.ray); if (face && (!hits[0] || face.distance < hits[0].distance)) return face;
     return hits[0] || null;
   }
   // the point under the mouse for a measurement: a corner of the surface when one is within 12 pixels
-  function snapPoint(clientX, clientY) {
-    const h = hitAt(clientX, clientY); if (!h) return null; if (!h.face) return h.point.toArray();
+  function snapPoint(clientX, clientY, whole = false) {
+    const h = hitAt(clientX, clientY, whole); if (!h) return null; if (!h.face) return h.point.toArray();
     const rc = R.domElement.getBoundingClientRect(), o = h.object, p = o.geometry.attributes.position, mx = o.matrixWorld.clone(), s = new THREE.Vector3(); let best = h.point, near = 12;
     if (o.isInstancedMesh) { const m = new THREE.Matrix4(); o.getMatrixAt(h.instanceId, m); mx.multiply(m); }
-    for (const i of [h.face.a, h.face.b, h.face.c]) { const v = new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(mx); s.copy(v).project(cam); if (s.z > 1) continue;   // behind the camera
+    for (const i of [h.face.a, h.face.b, h.face.c]) { const v = new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(mx); s.copy(v).project(cam); if (s.z > 1 || (!whole && look.cut && look.plane.distanceToPoint(v) < 0)) continue;   // behind the camera, or cut away
       const d = Math.hypot((s.x + 1) / 2 * rc.width + rc.left - clientX, (1 - s.y) / 2 * rc.height + rc.top - clientY); if (d < near) { near = d; best = v; } }
     return best.toArray();
   }
@@ -353,7 +355,8 @@ export function createStage(el, { base = '/ws/' } = {}) {
   }
   // how many pixels, right and down, one metre along the cut's axis is on the screen, at the arrow
   function along(c) { const a = grip.position.clone(), b = a.clone(), u = model.box.getSize(new THREE.Vector3()).length() / 100; b[c.axis] += u; a.project(cam); b.project(cam);
-    return [(b.x - a.x) / 2 * el.clientWidth / u, -(b.y - a.y) / 2 * el.clientHeight / u]; }
+    const v = [(b.x - a.x) / 2 * el.clientWidth / u, -(b.y - a.y) / 2 * el.clientHeight / u], metre = el.clientHeight / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) / cam.position.distanceTo(grip.position);
+    return Math.hypot(...v) < metre * 0.15 ? [0, -metre] : v; }   // looking along the axis: up on the screen is further
   function turnGrip() { if (!grip || !look.cut) return; const [x, y] = along(look.cut); grip.element.firstChild.style.transform = `rotate(${Math.atan2(y, x) + Math.PI / 2}rad)`; }
   function setCut(c) { look.setCut(c); showGrip(); dirty = true; hooks.changed?.(); }
   function showMeasure(pts = [], text = '') {
@@ -411,7 +414,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
     const src = R.domElement, k = src.width / el.clientWidth;
     let out = document.createElement('canvas'); out.width = src.width; out.height = src.height;
     const c = out.getContext('2d'), shoot = () => { render(); c.drawImage(src, 0, 0); };
-    if (labels) shoot(); else { tools.visible = false; look.bare(shoot); tools.visible = true; }   // a card picture: no measurement, no cut
+    if (labels) shoot(); else { tools.visible = false; if (grid) grid.visible = true; try { look.bare(shoot); } finally { tools.visible = true; if (grid) grid.visible = gridOn; } }   // a card picture: no measurement, no cut, always the grid
     if (labels) { const er = el.getBoundingClientRect();
       labelsEl.querySelectorAll('.lb').forEach(e => { if (e.style.display === 'none') return; const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
         if (r.width === 0 || r.right < er.left || r.left > er.right || r.bottom < er.top || r.top > er.bottom) return;

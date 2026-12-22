@@ -3,21 +3,27 @@
 const CAP = 3, GHOST = 4;   // render layers: closed meshes that get a filled cut face; everything that shows as a ghost
 const AXES = ['x', 'y', 'z'];
 
-// a mesh is closed when every edge is used once in each direction; only then "inside" means something and a cut can be filled
-export function isClosed(geometry, max = 250000) {
-  const p = geometry.attributes.position, ix = geometry.index, n = ix ? ix.count : p?.count || 0; if (!n || n > max * 3) return false;
+// Which triangles belong to closed bodies: 'all', a list of corner numbers (some bodies are closed, some open), or null.
+// A body is closed when every edge is used once in each direction; only then "inside" means something and a cut can be
+// filled. Meshes baked together (kit.bake) hold many bodies: each is judged by itself.
+export function closedBodies(geometry, max = 250000) {
+  const p = geometry.attributes.position, ix = geometry.index, n = ix ? ix.count : p?.count || 0; if (!n || n > max * 3) return null;
   geometry.computeBoundingBox(); const b = geometry.boundingBox, size = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z) || 1, k = 1e5 / size;
-  const ids = new Map(), edges = new Map(), id = new Int32Array(p.count);
+  const ids = new Map(), id = new Int32Array(p.count), up = [];
   for (let i = 0; i < p.count; i++) { const key = `${Math.round((p.getX(i) - b.min.x) * k)},${Math.round((p.getY(i) - b.min.y) * k)},${Math.round((p.getZ(i) - b.min.z) * k)}`;   // same place, same corner
-    let v = ids.get(key); if (v === undefined) ids.set(key, v = ids.size); id[i] = v; }
-  const at = i => id[ix ? ix.getX(i) : i], edge = (a, c) => { if (a === c) return; const s = a < c ? 1 : -1, key = s > 0 ? a * 4194304 + c : c * 4194304 + a, v = (edges.get(key) || 0) + s; if (v) edges.set(key, v); else edges.delete(key); };
-  for (let i = 0; i < n; i += 3) { const a = at(i), c = at(i + 1), d = at(i + 2); if (a === c || c === d || a === d) continue; edge(a, c); edge(c, d); edge(d, a); }
-  return edges.size === 0;
+    let v = ids.get(key); if (v === undefined) { ids.set(key, v = ids.size); up.push(v); } id[i] = v; }
+  const top = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, corner = i => ix ? ix.getX(i) : i, at = i => id[corner(i)], edges = new Map();
+  const edge = (a, c) => { const s = a < c ? 1 : -1, key = s > 0 ? a * 4194304 + c : c * 4194304 + a, v = (edges.get(key) || 0) + s; if (v) edges.set(key, v); else edges.delete(key); };
+  for (let i = 0; i < n; i += 3) { const a = at(i), c = at(i + 1), d = at(i + 2); up[top(a)] = top(c); up[top(c)] = top(d); if (a === c || c === d || a === d) continue; edge(a, c); edge(c, d); edge(d, a); }
+  if (!edges.size) return 'all';
+  const open = new Set([...edges.keys()].map(key => top(Math.floor(key / 4194304)))), keep = [];
+  for (let i = 0; i < n; i += 3) if (!open.has(top(at(i)))) keep.push(corner(i), corner(i + 1), corner(i + 2));
+  return keep.length ? keep : null;
 }
 
 export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   const plane = new THREE.Plane(), other = new THREE.Plane(), closed = new WeakMap(), tools = new THREE.Group(); scene.add(tools);
-  let cut = null, see = false, edges = false, worn = [], lines = []; const outlines = new WeakMap();   // worn: [material, what it was]
+  let cut = null, see = false, edges = false, worn = [], lines = [], fills = []; const outlines = new WeakMap();   // worn: [material, what it was, what we made it]; fills: the closed bodies of meshes that also hold open ones
   const basic = o => new THREE.MeshBasicMaterial({ fog: false, ...o });
   const count = (side, op) => basic({ side, colorWrite: false, depthWrite: false, depthTest: false, clippingPlanes: [plane], stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op });
   const back = count(THREE.BackSide, THREE.IncrementWrapStencilOp), front = count(THREE.FrontSide, THREE.DecrementWrapStencilOp);
@@ -31,7 +37,8 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)), new THREE.LineBasicMaterial({ color: '#2A5FFF' })); frame.visible = false; tools.add(frame);
 
   function strip() {
-    for (const [m, was] of worn) { Object.assign(m, was); m.needsUpdate = true; } worn = [];
+    for (const [m, was, set] of worn) { for (const k in set) if (m[k] === set[k]) m[k] = was[k]; m.needsUpdate = true; } worn = [];   // what the model itself changed meanwhile stays
+    for (const f of fills) f.removeFromParent(); fills = [];
     for (const l of lines) { l.removeFromParent(); l.geometry.dispose(); } lines = [];
   }
   const inDims = o => { for (let p = o; p; p = p.parent) if (p.name === 'dims') return true; return false; };
@@ -45,18 +52,23 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
     const matsOf = o => Array.isArray(o.material) ? o.material : [o.material];
     for (const o of meshes) {   // first decide for every mesh, then change the materials: meshes share them
       const mats = matsOf(o); o.layers.disable(CAP); o.layers.disable(GHOST);
-      if (cut && o.isMesh && mats.every(x => x.visible !== false)) {
+      if (o.isLineSegments2) continue;   // a thick line: its geometry is only a template
+      if (cut && o.isMesh && mats.every(x => x.visible !== false && !x.clipIntersection)) {
         o.layers.enable(GHOST);
-        if (!closed.has(o.geometry)) closed.set(o.geometry, isClosed(o.geometry));
-        if (closed.get(o.geometry) && !mats.some(x => x.transparent || x.clippingPlanes?.length)) o.layers.enable(CAP);
+        if (!closed.has(o.geometry)) { const c = closedBodies(o.geometry); let g = c; if (Array.isArray(c)) { g = new THREE.BufferGeometry(); g.setAttribute('position', o.geometry.attributes.position); g.setIndex(c); } closed.set(o.geometry, g); }
+        const c = closed.get(o.geometry);
+        if (c && !mats.some(x => x.transparent || x.clippingPlanes?.length)) {
+          if (c === 'all') o.layers.enable(CAP);
+          else if (!o.isInstancedMesh) { const f = new THREE.Mesh(c, back); f.layers.set(CAP); f.raycast = () => {}; f.frustumCulled = false; o.add(f); fills.push(f); }
+        }
       }
       if (edges && o.isMesh && !(o.isInstancedMesh && o.count > 200) && o.geometry.attributes.position.count < 300000) outline(o);
     }
-    for (const o of meshes) for (const x of matsOf(o)) { if (seen.has(x) || !(cut || see)) continue; seen.add(x);
-        worn.push([x, { clippingPlanes: x.clippingPlanes, clipShadows: x.clipShadows, transparent: x.transparent, opacity: x.opacity, depthWrite: x.depthWrite }]);
-        if (cut) { x.clippingPlanes = [...(x.clippingPlanes || []), plane]; x.clipShadows = true; }   // clipShadows: the sun shines into what was cut open
-        if (see && !x.transparent) { x.transparent = true; x.opacity = 0.35; x.depthWrite = false; }
-        x.needsUpdate = true; }
+    for (const o of meshes) for (const x of matsOf(o)) { if (seen.has(x)) continue; seen.add(x); const set = {};
+      if (cut && !x.clipIntersection) { set.clippingPlanes = [...(x.clippingPlanes || []), plane]; set.clipShadows = true; }   // clipShadows: the sun shines into what was cut open
+      if (see && !x.transparent) { set.transparent = true; set.opacity = 0.35; set.depthWrite = false; }
+      if (!Object.keys(set).length) continue;
+      worn.push([x, Object.fromEntries(Object.keys(set).map(k => [k, x[k]])), set]); Object.assign(x, set); x.needsUpdate = true; }
     ground.receiveShadow = !see;   // seen through a floor, its shadow on the ground right under it shows as rings
   }
   const ink = new THREE.LineBasicMaterial({ color: '#2b2622' });
@@ -71,7 +83,7 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
     const c = m.box.getCenter(new THREE.Vector3()), s = m.box.getSize(new THREE.Vector3()); c[cut.axis] = at;
     const [w, h] = { x: [s.z, s.y], y: [s.x, s.z], z: [s.x, s.y] }[cut.axis], big = Math.max(s.x, s.y, s.z);
     for (const o of [cap, frame]) { o.position.copy(c); o.rotation.set(cut.axis === 'y' ? -Math.PI / 2 : 0, cut.axis === 'x' ? Math.PI / 2 : 0, 0); }
-    cap.scale.set(w * 1.02, h * 1.02, 1); frame.scale.set(w * 1.08, h * 1.08, 1); hatch.repeat.set(w / big * 45, h / big * 45);
+    cap.scale.set(big * 6, big * 6, 1); frame.scale.set(w * 1.08, h * 1.08, 1); hatch.repeat.set(270, 270);   // the cap is large: a control may lift a part out of the model's box
   }
   // after the normal picture: count per pixel how many closed bodies the cut goes through, fill those pixels, add the ghost.
   // Layers choose the meshes, so nothing in the scene has to be hidden for it.
@@ -85,9 +97,23 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
       cam.layers.set(GHOST); scene.overrideMaterial = ghost; R.render(scene, cam);
     } finally { scene.overrideMaterial = null; cam.layers.mask = was.mask; scene.background = was.bg; R.autoClear = was.auto; R.shadowMap.autoUpdate = was.shadow; }
   }
+  // the filled face under a ray: { point, object, … } like a raycast hit, or null. The ray enters a body where it crosses the
+  // cut if, from there on, it meets that body from the inside first
+  const inside = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), probe = new THREE.Raycaster(), bx = new THREE.Box3();
+  function capHit(ray) {
+    if (!cut || ray.direction.dot(plane.normal) <= 0) return null; const q = ray.intersectPlane(plane, new THREE.Vector3()); if (!q) return null;
+    probe.set(q, ray.direction); const filled = []; getModel().root.traverseVisible(o => { if (o.isMesh && (o.layers.mask & (1 << CAP)) && !fills.includes(o)) filled.push(o); }); for (const f of fills) filled.push(f.parent);
+    for (const o of filled) {
+      if (!bx.setFromObject(o).containsPoint(q)) continue;
+      const was = o.material, hits = []; o.material = inside; try { o.raycast(probe, hits); } finally { o.material = was; }
+      const first = new Map(); for (const h of hits.sort((a, b) => a.distance - b.distance)) if (!first.has(h.instanceId)) first.set(h.instanceId, h);
+      for (const h of first.values()) if (h.face && h.face.normal.clone().transformDirection(o.matrixWorld).dot(ray.direction) > 0) return { ...h, point: q, distance: q.distanceTo(ray.origin), cap: true };
+    }
+    return null;
+  }
   const range = axis => { const b = getModel()?.box; return b ? [b.min[axis], b.max[axis]] : [0, 1]; }, long = m => m.box.getSize(new THREE.Vector3()).length();
   return {
-    dress, strip, after, range,
+    dress, strip, after, range, capHit, plane,
     get cut() { return cut && { ...cut }; }, get see() { return see; }, get edges() { return edges; },
     // null: no cut. Missing values keep what they were; the cut stays inside the model, a little off its ends (on the ground it would flicker)
     setCut(c) {
