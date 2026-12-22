@@ -37,9 +37,10 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
   // which buttons have something switched on; Reset shows only when there is something to take back
   function drawBar() {
     const k = stage.look, shown = !!(k.see || k.edges || !stage.gridOn);
-    bar.innerHTML = (k.cut || k.apart || k.hiding || shown ? '<button class="chip" data-reset title="Everything back: parts, cut, display">Reset</button>' : '') +
-      [['views', 'Views', false, 'Views, view cube, saved views'], ['explode', 'Explode', !!k.apart, 'Pull the parts apart (Shift + E)'], ['section', 'Section', !!k.cut, 'Cut through the model (X)'], ['display', 'Display', shown, 'See-through, edges, grid (Shift + T)']]
-        .map(([p, n, on, t]) => `<button class="chip${on ? ' set' : ''}" data-p="${p}" aria-pressed="${open === p}" title="${t}">${n}</button>`).join('');
+    if (!bar.children.length) bar.innerHTML = '<button class="chip" data-reset title="Everything back: parts, cut, display">Reset</button>' +
+      [['views', 'Views', 'Views, view cube, saved views'], ['explode', 'Explode', 'Pull the parts apart (Shift + E)'], ['section', 'Section', 'Cut through the model (X)'], ['display', 'Display', 'See-through, edges, grid (Shift + T)']].map(([p, n, t]) => `<button class="chip" data-p="${p}" title="${t}">${n}</button>`).join('');
+    const on = { explode: !!k.apart, section: !!k.cut, display: shown };   // the buttons stay the same elements: one may be pressed right now
+    for (const b of bar.children) { const p = b.dataset.p; if (!p) b.hidden = !(k.cut || k.apart || k.hiding || shown); else { b.classList.toggle('set', !!on[p]); b.setAttribute('aria-pressed', open === p); } }
   }
   // ---------- section: the position counts from the model's left, bottom or back edge ----------
   const unit = () => { const [a, b] = stage.look.range(stage.look.cut.axis); return b - a >= 1 ? ['m', 1, 3] : ['mm', 1000, 1]; };

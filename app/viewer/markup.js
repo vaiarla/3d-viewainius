@@ -45,7 +45,7 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
     if (!['select', 'measure', 'cut'].includes(mode) || !down || e.button !== 0 || e.target.closest('.float')) return;
     if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;   // that was a drag (orbit), not a click
     if (mode === 'measure') return measure(e);
-    if (mode === 'cut') { const p = stage.snapPoint(e.clientX, e.clientY); if (p) { setMode('cut'); onCut(p); } return; }
+    if (mode === 'cut') { const p = stage.snapPoint(e.clientX, e.clientY, true); if (p) { setMode('cut'); onCut(p); } return; }
     const hit = stage.pick(e.clientX, e.clientY);
     if (!hit) { if (!e.shiftKey) { sel = []; stage.clearSelection(); changed(); } return; }
     if (!e.shiftKey) sel = []; sel.push(hit); stage.mark(hit, e.shiftKey); changed();
