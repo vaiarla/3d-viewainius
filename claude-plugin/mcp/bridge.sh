@@ -7,7 +7,8 @@
 #   bridge.sh [port]
 port="${1:-7733}"; here="${0%/*}"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/viewainius-bridge.XXXXXX") || exit 1
-trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$tmp"; exit 0' TERM INT HUP
+# stopped by Claude Code: end the calls that still run (each notes its process id in a .call file), leave no files
+trap 'calls=$(cat "$tmp"/*.call 2>/dev/null); rm -rf "$tmp"; [ -n "$calls" ] && kill $calls 2>/dev/null; exit 0' TERM INT HUP
 trap 'rm -rf "$tmp"' EXIT
 trap '' PIPE
 
@@ -19,13 +20,14 @@ pass_on() {
   # no short time limit: "open" waits for a build, and an import can take minutes
   printf '%s' "$1" > "$tmp/$2.in"
   curl -sf --noproxy '*' --connect-timeout 2 -m 600 -H 'content-type: application/json' --data-binary "@$tmp/$2.in" -o "$tmp/$2.out" "http://127.0.0.1:$port/mcp" 2>/dev/null &
-  call=$!; trap 'kill $call 2>/dev/null; exit 0' TERM   # Claude Code stopped this script: end the call too
+  call=$!; echo $call > "$tmp/$2.call"
   if wait $call; then
-    answer=$(cat "$tmp/$2.out" 2>/dev/null); rm -f "$tmp/$2.in" "$tmp/$2.out"
+    answer=$(cat "$tmp/$2.out" 2>/dev/null); rm -f "$tmp/$2".*
     [ -n "$answer" ] && say "$answer"   # a notification has no answer
     return
   fi
-  rm -f "$tmp/$2.in" "$tmp/$2.out"
+  [ -d "$tmp" ] || return   # stopped meanwhile
+  rm -f "$tmp/$2".*
   # The app did not answer. A request gets an answer with its own id (the last "id" in the line); a notification gets nothing.
   id=$(printf '%s' "$1" | grep -oE '"id" *: *("([^"\\]|\\.)*"|-?[0-9]+)' | tail -1 | sed -E 's/^"id" *: *//')
   [ -n "$id" ] || return

@@ -70,15 +70,15 @@ test('a slow call does not hold up the others, and long answers do not mix', asy
   } finally { s.close(); }
 });
 test('stopped in the middle of a slow call, the bridge ends the call and leaves no files', async () => {
-  let asked, ended; const got = new Promise(r => asked = r), gone = new Promise(r => ended = r);
+  let asked, ended, c; const got = new Promise(r => asked = r), gone = new Promise(r => ended = r);
   const s = await app((req, res) => { res.on('close', ended); asked(); }), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-test-'));
   try {
-    const c = spawn('sh', [path.join(plugin, 'mcp', 'bridge.sh'), String(s.address().port)], { env: { ...process.env, TMPDIR: tmp } }), closed = new Promise(r => c.on('close', r));
+    c = spawn('sh', [path.join(plugin, 'mcp', 'bridge.sh'), String(s.address().port)], { env: { ...process.env, TMPDIR: tmp } }); const closed = new Promise(r => c.on('close', r));
     c.stdin.write('{"jsonrpc":"2.0","id":1,"method":"x"}\n'); await got;
     c.stdin.end(); c.kill('SIGTERM');   // as Claude Code does when it closes
     await Promise.race([Promise.all([gone, closed]), new Promise((_, no) => setTimeout(() => no(new Error('still running after 5 s')), 5000).unref())]);
     assert.deepEqual(fs.readdirSync(tmp), []);
-  } finally { s.closeAllConnections(); s.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+  } finally { c?.kill('SIGKILL'); s.closeAllConnections(); s.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 test('the plugin folder meets the directory rules that block a submission', () => {
   const m = JSON.parse(read('.claude-plugin', 'plugin.json'));
