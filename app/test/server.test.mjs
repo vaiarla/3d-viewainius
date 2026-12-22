@@ -14,7 +14,7 @@ const PORT = 17733, B = `http://127.0.0.1:${PORT}`;
 const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'viewainius-srv-'));
 let srv;
 // stands in for the releases feed, so the test never touches the internet
-const feed = http.createServer((_, res) => res.end(JSON.stringify({ tag_name: 'v99.0.0' }))).listen(17734, '127.0.0.1');
+const feed = http.createServer((_, res) => res.end(JSON.stringify({ tag_name: 'v99.0.0', assets: [{ browser_download_url: 'https://github.com/vaiarla/3d-viewainius/releases/download/v99.0.0/3D-Viewainius.dmg' }] }))).listen(17734, '127.0.0.1');
 const mcp = (method, params) => fetch(`${B}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }).then(r => r.json());
 
@@ -62,6 +62,7 @@ test('update check: reports a newer release', async () => {
   const u = await fetch(`${B}/api/update`).then(r => r.json());
   assert.equal(u.latest, '99.0.0'); assert.equal(u.available, true);
   assert.match(u.page, /^https:\/\/github\.com\//);
+  assert.equal(u.result, null); assert.equal(u.updating, false);
 });
 test('napkin sketch: told to Claude once per change, gone after clear', async () => {
   const post = (route, body) => fetch(`${B}${route}`, { method: 'POST', body });

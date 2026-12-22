@@ -10,7 +10,7 @@ import { pluginList, installPlugin, importFile, importNotes, newProject } from '
 import { randomUUID } from 'node:crypto';
 import { APP, ASSETS, SUPPORT, PORT, DEFAULT_WS, DONATE_URL, VERSION, RELEASES_PAGE, RELEASES_API, CASK, workspace, scaffold, readConfig, writeConfig } from './paths.mjs';
 import { mcpHandler } from './mcp.mjs';
-import { findTool, openUrl, claudeSessions, activateApp, reveal, openTerminal, openTerminalScript, isSystemFolder, insideAppBundle } from './platform.mjs';
+import { findTool, openUrl, claudeSessions, activateApp, reveal, openTerminal, openTerminalScript, isSystemFolder, insideAppBundle, INSTALLED_APP } from './platform.mjs';
 
 let WS, OUT, wsWatch = null;   // set by useWorkspace(); the wizard can switch it
 let lastClaude = null;          // when Claude Code last used the tools (shown in the setup panel)
@@ -44,28 +44,41 @@ function body(req, max = Infinity) { return new Promise((ok, no) => { const b = 
 function json(res, code, obj) { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj, null, 2)); }
 // ---------- updates: ask once in a while what the newest release is; never downloads anything by itself ----------
 const UPDATE_CHECK_MS = 12 * 3600e3;
-let updateCache = { at: 0, latest: null };
+const UPDATE_RETRY_MS = 600e3;   // after a failed check (offline, GitHub busy)
+let updateCache = { until: 0, latest: null, dmg: null };
+let updating = false, updateResult = null;   // updateResult: how the last click ended; { how: 'brew', version } = that version is on disk and waits for a restart
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 async function updateState() {
-  if (Date.now() - updateCache.at > UPDATE_CHECK_MS) {
-    let latest = null;
+  if (Date.now() > updateCache.until) {
     try {
       const r = await fetch(RELEASES_API, { headers: { 'user-agent': '3d-viewainius', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
-      if (r.ok) latest = String((await r.json()).tag_name || '').replace(/^v/, '') || null;
-    } catch { /* offline, or nothing published yet: no update shown */ }
-    updateCache = { at: Date.now(), latest: /^\d+(\.\d+)*$/.test(latest || '') ? latest : null };
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const rel = await r.json(), latest = String(rel.tag_name || '').replace(/^v/, '');
+      const dmg = (rel.assets || []).map(a => String(a.browser_download_url)).find(u => u.startsWith(`${RELEASES_PAGE}/download/`) && u.endsWith('.dmg')) || null;
+      updateCache = { until: Date.now() + UPDATE_CHECK_MS, latest: /^\d+(\.\d+)*$/.test(latest) ? latest : null, dmg };
+    } catch { updateCache.until = Date.now() + UPDATE_RETRY_MS; }   // keep what was known
   }
   const { latest } = updateCache;
-  return { current: VERSION, latest, available: !!latest && newer(latest, VERSION), page: RELEASES_PAGE };
+  return { current: VERSION, latest, available: !!latest && newer(latest, VERSION), page: RELEASES_PAGE, updating, result: updateResult };
 }
-// installed with Homebrew: let Homebrew replace the app. Otherwise open the download page.
-async function installUpdate() {
-  const brew = findTool('brew');
+// Starts the update and returns at once: it can take minutes, and the page asks /api/update how it goes.
+function startUpdate() {
+  if (updating || updateResult?.how === 'brew') return;
+  updating = true; updateResult = null;
+  doUpdate().catch(() => ({ how: 'failed' })).then(r => { updateResult = r; updating = false; });
+}
+// installed with Homebrew: let Homebrew replace the app. Otherwise, or when Homebrew has no newer one, download the .dmg in the browser.
+async function doUpdate() {
+  const brew = insideAppBundle(APP) && findTool('brew');   // not from a source copy: that would replace the installed app beside it
   if (brew && (await runOut(brew, ['list', '--cask', CASK])).ok) {
-    const r = await runOut(brew, ['upgrade', '--cask', CASK]);
-    return { how: 'brew', ok: r.ok, log: r.out.slice(-2000) };
+    await runOut(brew, ['update']);
+    await runOut(brew, ['upgrade', '--cask', CASK]);
+    // brew also reports success when it found nothing to upgrade: believe only the version that is on disk now,
+    // in the copy Homebrew replaces (this one may run from another place, or from a temporary translocated copy)
+    let disk = ''; try { disk = fs.readFileSync(path.join(INSTALLED_APP, 'Contents/Resources/VERSION'), 'utf8').trim(); } catch {}
+    if (/^\d+(\.\d+)*$/.test(disk) && newer(disk, VERSION)) return { how: 'brew', version: disk, app: INSTALLED_APP };
   }
-  openUrl(RELEASES_PAGE); return { how: 'page', ok: true };
+  await updateState(); openUrl(updateCache.dmg || RELEASES_PAGE); return { how: updateCache.dmg ? 'dmg' : 'page' };
 }
 
 // a Claude session belongs to this workspace when it runs inside it, or in the folder that holds it
@@ -176,7 +189,7 @@ catch (e) { console.error(`workspace ${workspace()} unusable (${e.message}); usi
 
 // the viewer's own code changed: reload the page (the page keeps the open model and camera across it)
 let appTimer = null;
-fs.watch(path.join(APP, 'viewer'), () => { clearTimeout(appTimer); appTimer = setTimeout(() => send({ type: 'reload-app' }), 150); });
+if (!insideAppBundle(APP)) fs.watch(path.join(APP, 'viewer'), () => { clearTimeout(appTimer); appTimer = setTimeout(() => send({ type: 'reload-app' }), 150); });   // development only: in the installed app the files change only during an update, when half of them are missing
 
 // ---- the annotation as text for Claude Code, with the model.js line each thing was made on ----
 function codeLine(src) {
@@ -237,7 +250,8 @@ http.createServer(async (req, res) => {
     }
     if (p === '/api/claude/state') return json(res, 200, claudeNow());
     if (p === '/api/update') return json(res, 200, await updateState());
-    if (p === '/api/update/install' && req.method === 'POST') return json(res, 200, await installUpdate());
+    if (p === '/api/update/install' && req.method === 'POST') { startUpdate(); return json(res, 200, await updateState()); }
+    if (p === '/api/quit' && req.method === 'POST') { json(res, 200, { ok: true }); setTimeout(() => process.exit(0), 100); return; }   // the Mac app's restart after an update: the old server must not be reused
     if (p === '/api/info') return json(res, 200, { version: VERSION, workspace: WS, open: current, annotation: path.join(OUT, 'annotation.png'), napkin: path.join(OUT, 'napkin.png') });   // cheap, for the tools
     if (p === '/api/setup') {   // the first-run wizard
       const c = readConfig(), cl = claudeBin();

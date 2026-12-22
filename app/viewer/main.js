@@ -301,12 +301,30 @@ setupState().then(s => { if (!s.seen && !s.chosen) showSetup(); });
 let appInfo = {};   // version and workspace folder, kept so a click can use them without waiting
 const loadInfo = () => fetch('/api/info').then(r => r.json()).then(i => { appInfo = i; $('#ver').textContent = `v${i.version} · `; });
 loadInfo();
-// a newer release: say so next to the version; one click updates (Homebrew) or opens the download page
-fetch('/api/update').then(r => r.json()).then(u => { if (u.available) { $('#upd').textContent = `update to ${u.latest} · `; $('#upd').hidden = false; } }).catch(() => {});
-$('#upd').addEventListener('click', async () => {
-  toast('Updating…', 600000);
-  const r = await fetch('/api/update/install', { method: 'POST' }).then(r => r.json()).catch(() => ({ ok: false }));
-  toast(r.how === 'page' ? 'Download page opened in your browser' : r.ok ? 'Updated: quit and reopen 3D Viewainius' : 'Update failed: run brew upgrade --cask 3d-viewainius', 8000);
+// a newer release: a button in the top bar. It updates by itself (Homebrew) or downloads the .dmg in the browser
+let upd = {}, updTimer;
+const updateNote = (title, text) => { $('#updnote').innerHTML = `<b>${esc(title)}</b><span>${esc(text)}</span>`; $('#updnote').hidden = false; };
+$('#updnote').onclick = () => { $('#updnote').hidden = true; };
+function showUpdate(u) {
+  const finished = upd.updating && !u.updating, r = u.result, ready = r?.how === 'brew'; upd = u;
+  const b = $('#updbtn'); b.hidden = !u.available && !ready; b.disabled = u.updating;
+  b.textContent = u.updating ? 'Updating…' : ready ? (mac ? 'Restart to finish' : 'Updated: restart the app') : `Update to ${u.latest}`;
+  if (!finished) return;
+  if (ready) updateNote(`${r.version} is installed`, 'macOS will block the first start once: open System Settings › Privacy & Security and click Open Anyway.');
+  else if (r?.how === 'dmg') updateNote(`Downloading ${u.latest} in your browser`, 'Quit the app, open the .dmg and drag the app into Applications. Choose Replace.');
+  else if (r?.how === 'page') updateNote('Download page opened in your browser', 'Download the .dmg there, quit the app and drag the new one into Applications.');
+  else updateNote('Update failed', 'Try again, or download the new version from GitHub.');
+}
+// the server asks GitHub at most twice a day; while an update runs, this asks the server how it goes
+async function checkUpdate(install) {
+  clearTimeout(updTimer);
+  try { showUpdate(await fetch(install ? '/api/update/install' : '/api/update', { method: install ? 'POST' : 'GET' }).then(r => r.json())); } catch { /* the server is restarting: ask again */ }
+  updTimer = setTimeout(checkUpdate, upd.updating ? 1500 : 3600e3);
+}
+checkUpdate();
+$('#updbtn').addEventListener('click', () => {
+  if (upd.result?.how === 'brew') return mac?.postMessage({ cmd: 'restart', app: upd.result.app });
+  $('#updnote').hidden = true; showUpdate({ ...upd, updating: true }); checkUpdate(true);
 });
 
 // ---------- plugins: read the terms, then one click installs ----------

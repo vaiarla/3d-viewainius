@@ -3,6 +3,10 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.14 — 2026-12-22
+- A new version now shows as a button in the top bar, next to Plugins. With Homebrew it updates the app by itself, and "Restart to finish" starts the new one. Without Homebrew it downloads the new .dmg in your browser.
+- The app no longer says "Updated" when Homebrew had nothing newer yet.
+
 ## 0.2.13 — 2026-12-21
 - A model that hides some of its layers when it loads (for example its floor plans) now shows them hidden from the first start.
 - Turning very large imported models (a million triangles or more) no longer waits a moment before it starts.
