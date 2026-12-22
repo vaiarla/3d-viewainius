@@ -8,6 +8,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { pluginList, installPlugin, importFile, importNotes, newProject, freeId, importing, elements, measure } from './imports.mjs';
 import { randomUUID } from 'node:crypto';
+import { upgradeNote } from './upgrades.mjs';
 import { APP, ASSETS, SUPPORT, PORT, DEFAULT_WS, DONATE_URL, VERSION, RELEASES_PAGE, RELEASES_API, CASK, workspace, scaffold, readConfig, writeConfig } from './paths.mjs';
 import { mcpHandler } from './mcp.mjs';
 import { findTool, openUrl, claudeSessions, activateApp, reveal, openTerminal, openTerminalScript, isSystemFolder, insideAppBundle, INSTALLED_APP } from './platform.mjs';
@@ -197,6 +198,8 @@ function codeLine(src) {
   const m = /^(.+?\.js):(\d+)/.exec(src || ''); if (!m) return '';
   try { const l = fs.readFileSync(path.join(WS, m[1]), 'utf8').split('\n')[+m[2] - 1] || ''; const t = l.trim(); return t.length > 160 ? t.slice(0, 157) + '…' : t; } catch { return ''; }
 }
+// ---- what an update of the app can replace in the open model (upgrades.mjs) ----
+function upgradesText(once) { try { return upgradeNote(WS, current, { once, seenFile: path.join(OUT, 'upgrades.json') }); } catch (e) { console.error('upgrade note:', e.message); return ''; } }
 // ---- the napkin sketch (viewer/napkin.js): told to Claude once per change, like the marks ----
 const NAPKIN_INKS = 'black, red, blue, green, orange';
 function napkinText(consume) {
@@ -255,7 +258,7 @@ http.createServer(async (req, res) => {
       let e = {}; try { e = JSON.parse((await body(req)).toString()) || {}; } catch {}
       if (!forThisWorkspace(e.cwd)) { res.writeHead(200); return res.end(''); }
       claudeEvent({ ...e, hook_event_name: 'UserPromptSubmit' }, u.searchParams.get('v') === '2');
-      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(importNotes(OUT, true) + napkinText(true) + elementText(true) + contextText(true));
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(importNotes(OUT, true) + napkinText(true) + elementText(true) + contextText(true) + upgradesText(true));
     }
     if (p === '/api/claude/event' && req.method === 'POST') {   // the plugin's other hooks: session start and end, waiting, finished, failed
       try { claudeEvent(JSON.parse((await body(req, 65536)).toString())); } catch {}
@@ -379,9 +382,10 @@ http.createServer(async (req, res) => {
       catch (e) { send({ type: 'import', name, stage: 'error', error: e.message }); return json(res, 422, { error: e.message }); }
     }
     if (p === '/api/context') {   // text for Claude Code; ?consume=1 only returns it once (used by the prompt hook)
-      const c = u.searchParams.get('consume') === '1', txt = importNotes(OUT, c) + napkinText(c) + elementText(c) + contextText(c);
+      const c = u.searchParams.get('consume') === '1', txt = importNotes(OUT, c) + napkinText(c) + elementText(c) + contextText(c) + (c ? upgradesText(true) : '');
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); return res.end(txt);
     }
+    if (p === '/api/upgrades') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); return res.end(upgradesText(false)); }
     if (p === '/api/cmd') {   // /api/cmd?type=view&key=front  |  /api/cmd?type=tab&name=library
       send(Object.fromEntries(u.searchParams)); return json(res, 200, { sent: Object.fromEntries(u.searchParams), viewers: clients.size });
     }

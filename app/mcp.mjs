@@ -20,6 +20,7 @@ const TOOLS = [
   ['set_view', 'Move the preview camera to a named view of the model.', S({ key: str('view key') }, ['key'])],
   ['set_control', "Set one of the model's controls (toggle: true/false, choice: option key, slider: number or 'lo,hi'), or open a door or drawer listed under \"moving\" in status (true, false, or degrees / metres).", S({ key: str('control key'), value: str('new value') }, ['key', 'value'])],
   ['set_layer', 'Show or hide a layer of the model.', S({ key: str('layer key'), on: { type: 'boolean' } }, ['key', 'on'])],
+  ['upgrades', 'What in the open model an update of the app replaces or can do better, e.g. section sliders of its own. For when the user asks to bring a model up to date.', S()],
   ['marks', 'What the user selected (S) or drew (D) in the viewer: parts with their model.js lines, plus a picture. Also their napkin sketch (N: a rough drawing of what they want), the element they clicked in the Elements list, and files dropped on the window.', S()],
   ['import', 'Import a CAD file from disk as the user would by dropping it: DWG/DXF -> flat plan under the open project, SKP -> SketchUp report, STEP -> library item, GLB -> into the open project. `to` overrides where it goes.', S({ file: str('absolute path of the file'), to: str('library (a new library item, models only) | projects (a new project) | preview (the open project)'), target: str('optional workspace folder to import into (default: the open project)') }, ['file'])],
 ];
@@ -46,6 +47,7 @@ export function mcpHandler({ port, onContact }) {
     set_view: ({ key }) => get(`/api/cmd?type=view&key=${encodeURIComponent(key)}`).then(text),
     set_control: ({ key, value }) => get(`/api/cmd?type=control&key=${encodeURIComponent(key)}&value=${encodeURIComponent(value)}`).then(text),
     set_layer: ({ key, on }) => get(`/api/cmd?type=layer&key=${encodeURIComponent(key)}&value=${!!on}`).then(text),
+    upgrades: () => get('/api/upgrades').then(t => text(t || 'nothing: this model has no old code that the app knows a replacement for')),
     async marks() { const t = await get('/api/context'), info = await get('/api/info');
       if (!t) return text('nothing selected, drawn or sketched');
       const pics = [[info.annotation, 'the marks', 'pointed at'], [info.napkin, 'the napkin sketch', 'napkin sketch']].filter(([f, , word]) => t.includes(word) && fs.existsSync(f));

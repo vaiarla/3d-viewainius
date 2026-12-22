@@ -78,7 +78,7 @@ export interface Ctx {
   choice(key: string, name: Text, options: [key: string, name: Text][], value?: string, fn?: (key: string) => void): Control<string>;
   slider(key: string, name: Text, options: { min?: number; max?: number; step?: number; value?: number; range?: false; format?: (v: number) => string }, fn?: (v: number) => void): Control<number>;
   slider(key: string, name: Text, options: { min?: number; max?: number; step?: number; value?: [number, number]; range: true; format?: (v: [number, number]) => string }, fn?: (v: [number, number]) => void): Control<[number, number]>;
-  /** Allow material.clippingPlanes (section cuts). */
+  /** Allow material.clippingPlanes, for a look that needs them. Not for section cuts: the app has a Section button. */
   clipping(on?: boolean): void;
 
   /** A door, lid or flap: draw it shut, in a group of its own. at: a point on the hinge line; open: degrees, minus is the other way; value: how far open it starts.

@@ -54,8 +54,8 @@ test('Claude tools: initialize, list, workspace', async () => {
   assert.ok(w.items.length >= 1 && w.workspace);
   assert.equal((await mcp('tools/call', { name: 'nope', arguments: {} })).error.code, -32602);
 });
-test('prompt hook stays silent for sessions outside the workspace', async () => {
-  const r = await fetch(`${B}/api/hook`, { method: 'POST', body: JSON.stringify({ cwd: os.tmpdir() }) });
+test('prompt hook stays silent for sessions outside the workspace', async () => {   // not os.tmpdir(): the folder that holds the workspace counts as inside
+  const r = await fetch(`${B}/api/hook`, { method: 'POST', body: JSON.stringify({ cwd: '/somewhere/else' }) });
   assert.equal(await r.text(), '');
 });
 test('update check: reports a newer release', async () => {
@@ -290,4 +290,11 @@ test('elements: imported files are listed, a clicked one is told to Claude once,
   assert.equal((await post(`/api/thumb?path=${p}&file=imports/lamp/source.glb`, png)).status, 200); assert.equal((await post(`/api/thumb?path=${p}&file=imports/none/source.glb`, png)).status, 400);
   assert.match((await list(p)).files[1].thumb, /^imports\/lamp\/thumb\.png/);
   await fetch(`${B}/api/element`, { method: 'DELETE' }); assert.equal((await list(p)).selected, null);
+});
+test('an older model: the open one is told once to a session in the workspace, not to others', async () => {
+  const p = 'projects/old-section', dir = path.join(ws, p), hook = cwd => fetch(`${B}/api/hook`, { method: 'POST', body: JSON.stringify({ cwd }) }).then(r => r.text());
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'model.js'), "export default ({ slider }) => { const m = {}; m.clippingPlanes = []; slider('c', 'Cut', {}, () => {}); }");
+  await fetch(`${B}/api/open?path=${p}`); assert.equal(await hook('/somewhere/else'), '');
+  assert.match(await hook(ws), /Section button/); assert.doesNotMatch(await hook(ws), /Section button/);
+  assert.match((await mcp('tools/call', { name: 'upgrades', arguments: {} })).result.content[0].text, /Section button/);
 });

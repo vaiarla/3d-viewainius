@@ -3,6 +3,11 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.22 — 2026-12-22
+- **Updates reach your older models.** When you open a model that has old code the app now does better, for example its own section sliders, Claude hears about it with your next message and offers to replace it. Once per model, and nothing changes without your yes.
+- You can also ask: "bring this model up to date".
+- Claude no longer builds section sliders into new models: the Section button does that.
+
 ## 0.2.21 — 2026-12-22
 - **Doors, lids and drawers open.** A small round symbol shows which parts can move: click it to open or close the part.
 - Select such a part and drag its round handle, or press **O**. A double-click works too. You see the angle, or the millimetres.

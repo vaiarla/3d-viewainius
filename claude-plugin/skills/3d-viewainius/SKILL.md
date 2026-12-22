@@ -94,13 +94,13 @@ export default async function build(ctx) {
   onFrame((dt, t) => { /* animation */ });
   toggle('flow', 'Flow', true, on => {});                                    // controls: the app draws them,
   choice('mode', 'Mode', [['summer', 'Summer'], ['winter', 'Winter']], 'summer', v => {});   // fn runs after the build
-  slider('cut', 'Section', { min: -13, max: 89, step: 0.5, value: 89 }, v => {});
-  slider('span', 'Section', { min: -13, max: 89, range: true }, ([lo, hi]) => {});   // two handles
+  slider('height', 'Desk height', { min: 0.65, max: 1.25, step: 0.01, value: 0.72 }, v => {});
+  slider('hours', 'Opening hours', { min: 0, max: 24, range: true }, ([lo, hi]) => {});   // two handles
   // parts that move: the user opens them with the mouse. Draw the part SHUT, in a group of its own (leaf, handle, glass together)
   const leaf = new THREE.Group(); g.add(leaf); bb(0, 0.01, -0.04, 0.9, 2.1, 0, M('#a87b4f'), leaf);
   hinge('front-door', 'Front door', leaf, { at: [0, 0, 0], axis: 'y', open: 90 });   // at: a point on the hinge line; open: degrees, minus = the other way
   slide('drawer-1', 'Drawer 1', drawer, { axis: 'z', open: 0.4 });                    // open: metres along the axis, minus = the other way
-  clipping(true);                                     // allow section planes on materials
+  clipping(true);                                     // allow clipping planes on materials, only for a look that needs them; not for section cuts
   // any text may be { en: '..', lv: '..' }: the app shows a language switch. ctx.root is the model's top group.
   // also: setLayer(key, on), layerVisible(key), lang (current language), tr(text) (text in that language)
   // bake(g) merges a group's meshes for speed once it is finished; picking still finds the source lines.
@@ -116,6 +116,12 @@ When you draw a door, drawer, lid, hatch or flap, make it move with `hinge` or `
 - The part must stay a separate group: `bake(leaf)` is fine, `bake()` of a group around it merges it away (a warning says so). Do not move the same object in `onFrame`.
 - A part of an imported file: `const f = await loadGLB(..); hinge('door', 'Door', f.getObjectByName('Leaf'), { at: [..] })`, with `at` and `axis` in the model's coordinates. If the leaf is not a separate object in the file, say so: it cannot open.
 - Keys: in a loop, or in an item that is placed twice, the app adds a number. `status` lists them under `moving`. `set_control` opens one for a screenshot: `true`, `false`, or degrees / metres. Shut it again afterwards.
+
+## What the app already does: do not build it into a model
+
+Section cuts, exploded views, see-through, edges, hiding and isolating parts, measuring, and views from each side are buttons in the app and work on every model. No sliders, toggles or clipping planes for them in `model.js`: they would show twice, and the app cannot fill a cut through parts that have clipping planes of their own.
+
+**Older models:** the app tells you once per model when an update can replace old code in it. Offer it, wait for the user's yes, save a copy first. `upgrades` lists it again when the user asks to bring a model up to date.
 
 ## Imports
 
