@@ -37,6 +37,7 @@ async function open(dir, { keepCamera = false } = {}) {
   if (loading) { queued = { dir, keepCamera: keepCamera && queued?.keepCamera !== false }; return; }
   const switching = current !== undefined && current !== null && dir !== current; current = dir;   // the first open after a page reload keeps the owner's marks
   $('#where').textContent = dir;
+  if (switching) { elements = []; await selectElement(null); }   // before the build: it may fail, and the list must not stay the other project's
   loading = true;
   try {
     const rep = await stage.load(dir, { keepCamera: keepCamera && lastGood === dir });   // keep the camera only for a reload of the same model
@@ -50,11 +51,10 @@ async function open(dir, { keepCamera = false } = {}) {
     }
     lastGood = dir; $('#err').classList.remove('on'); $('#empty')?.remove();
     if (switching) markup.clear();
-    if (switching) selectElement(null);
     buildControls(); await buildInfo(dir); await buildElements();
     status({ ...rep, elements: elementNames() });
     saveThumb(dir);   // library items and projects both get a card picture
-  } catch (e) { console.error(e); showError(e, dir); }
+  } catch (e) { console.error(e); showError(e, dir); buildElements(); }
   loading = false;
   if (queued) { const q = queued; queued = null; open(q.dir, q); }
 }
@@ -77,20 +77,26 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-coll
 
 // ---------- Elements: the library items the open project uses and the files imported into it ----------
 // A click selects one for Claude; its name is unique in the list, so the user can also just say it.
-let elements = [], element = null, elementSent = false;
+let elements = [], element = null, elementSent = false, clicks = 0;
+const pictures = new Map();   // one picture per file and version, also when it could not be made: never try the same file on every save
 const elementNames = () => elements.map(e => ({ name: e.name, ...(e.item ? { item: e.item } : { file: e.file }), in_model: e.used }));
 async function buildElements() {
-  const dir = current, r = dir?.startsWith('projects/') ? await fetch(`/api/elements?path=${encodeURIComponent(dir)}`).then(r => r.json()).catch(() => null) : null;
+  const dir = current, before = clicks, r = dir?.startsWith('projects/') ? await fetch(`/api/elements?path=${encodeURIComponent(dir)}`).then(r => r.json()).catch(() => null) : null;
   if (dir !== current) return;
-  const now = stage.model?.dir === dir ? stage.report() : { items: [], loaded: [] };
-  elements = !r ? [] : [...r.files.map(f => ({ ...f, key: f.file, used: now.loaded.includes(f.file), im: f.thumb && `/ws/${dir}/${f.thumb}` })),
-    ...now.items.map(id => { const x = lists.items.find(x => x.id === id); return { key: id, item: id, name: x?.name || id, used: true, im: x?.thumb }; })].sort((a, b) => a.used - b.used);   // new files first
-  element = r?.selected && elements.some(e => e.key === r.selected) ? r.selected : null;
+  const now = stage.model?.dir === dir ? stage.report() : null;   // null: nothing of this project is built, so what it uses is not known
+  elements = !r ? [] : [...r.files.map(f => ({ ...f, key: f.file, used: now ? now.loaded.includes(f.file) : true, im: f.thumb && `/ws/${dir}/${f.thumb}` })),
+    ...(now?.items || []).map(id => { const x = lists.items.find(x => x.id === id); return { key: id, item: id, name: x?.name || id, used: true, im: x?.thumb }; })].sort((a, b) => a.used - b.used);   // new files first
+  if (before === clicks) { element = r?.selected && elements.some(e => e.key === r.selected) ? r.selected : null; elementSent = !!element && r.told; }   // a click made meanwhile is newer than the answer
   drawElements();
-  for (const e of elements) if (e.file && !e.im) {   // made once, then kept beside the file
-    const c = await stage.picture(dir, e.file).catch(() => null); if (!c) continue;
-    e.im = c.toDataURL(); if (dir === current) drawElements();
-    c.toBlob(b => fetch(`/api/thumb?path=${encodeURIComponent(dir)}&file=${encodeURIComponent(e.file)}`, { method: 'POST', body: b }), 'image/png');
+  drawPictures(dir, elements);   // not awaited: Claude's status must not wait for pictures
+}
+async function drawPictures(dir, list) {
+  for (const e of list) if (e.file && !e.im) {   // made once, then kept beside the file
+    const key = `${dir}/${e.file}@${e.version}`;
+    if (!pictures.has(key)) pictures.set(key, stage.picture(dir, e.file).then(c => {
+      c.toBlob(b => fetch(`/api/thumb?path=${encodeURIComponent(dir)}&file=${encodeURIComponent(e.file)}`, { method: 'POST', body: b }).catch(() => {}), 'image/png'); return c.toDataURL(); }).catch(() => null));
+    e.im = await pictures.get(key); if (list !== elements) return;   // a newer list draws its own
+    if (e.im) drawElements();
   }
 }
 function drawElements() {
@@ -101,8 +107,9 @@ function drawElements() {
   el.querySelector('.els').scrollTop = top;
 }
 async function selectElement(key) {
-  const e = elements.find(x => x.key === key && key !== element); element = e ? key : null; elementSent = false; drawElements();   // a second click takes the choice back
-  await (e ? fetch('/api/element', { method: 'POST', body: JSON.stringify({ path: current, item: e.item, file: e.file, name: e.name }) }) : fetch('/api/element', { method: 'DELETE' }));
+  const e = elements.find(x => x.key === key && key !== element); element = e ? key : null; elementSent = false; const mine = ++clicks; drawElements();   // a second click takes the choice back
+  const ok = await (e ? fetch('/api/element', { method: 'POST', body: JSON.stringify({ path: current, item: e.item, file: e.file, name: e.name }) }) : fetch('/api/element', { method: 'DELETE' })).then(r => r.ok, () => false);
+  if (!ok && e && mine === clicks) { element = null; toast(`${e.name} could not be selected`); buildElements(); }
 }
 $('#elements').addEventListener('click', e => { const b = e.target.closest('[data-el]'); if (b) selectElement(b.dataset.el); });
 

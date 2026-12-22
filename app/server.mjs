@@ -210,7 +210,7 @@ function napkinText(consume) {
 }
 // ---- the element the user clicked in the Elements list: told to Claude once per click, like the marks ----
 function elementText(consume) {
-  const e = readJSON(path.join(OUT, 'element.json')); if (!e) return '';
+  const e = readJSON(path.join(OUT, 'element.json')); if (!e?.path) return '';
   const seenFile = path.join(OUT, 'element.seen'), seen = fs.existsSync(seenFile) ? fs.readFileSync(seenFile, 'utf8') : '';
   if (consume && seen === e.at) return '';
   if (consume) { fs.writeFileSync(seenFile, e.at); send({ type: 'element-seen' }); }
@@ -398,12 +398,14 @@ http.createServer(async (req, res) => {
     }
     if (p === '/api/elements') {   // a project's imported files, and which element is selected
       const rel = u.searchParams.get('path') || '', e = readJSON(path.join(OUT, 'element.json')), ok = /^projects\/[^/.][^/]*$/.test(rel) && inside(WS, rel);
-      return json(res, 200, { files: ok ? elements(WS, rel) : [], selected: ok && e?.path === rel ? e.item || e.file : null });
+      return json(res, 200, { files: ok ? elements(WS, rel) : [], selected: ok && e?.path === rel ? e.item || e.file : null,
+        told: !!e && fs.existsSync(path.join(OUT, 'element.seen')) && fs.readFileSync(path.join(OUT, 'element.seen'), 'utf8') === e.at });
     }
     if (p === '/api/element' && req.method === 'POST') {   // { path, item | file, name }: the element the user clicked
       let e = {}; try { e = JSON.parse((await body(req)).toString()) || {}; } catch {}
-      const f = !e.item && /^projects\/[^/.][^/]*$/.test(e.path || '') && inside(WS, e.path) ? elements(WS, e.path).find(x => x.file === e.file) : null;
-      if (!f && !list().items.some(x => x.id === e.item)) return json(res, 400, { error: 'no such element' });
+      const ok = typeof e.path === 'string' && /^projects\/[^/.][^/]*$/.test(e.path) && inside(WS, e.path) && fs.existsSync(path.join(WS, e.path));
+      const f = ok && !e.item ? elements(WS, e.path).find(x => x.file === e.file) : null;
+      if (!ok || !f && !list().items.some(x => x.id === e.item)) return json(res, 400, { error: 'no such element' });
       const doc = { path: e.path, name: String(e.name || f?.name || e.item), ...(f ? { file: f.file, kind: f.kind } : { item: e.item }), at: new Date().toISOString() };
       const save = () => fs.writeFileSync(path.join(OUT, 'element.json'), JSON.stringify(doc, null, 2)); save();
       if (f?.kind === 'model') try { Object.assign(doc, await measure(path.join(WS, e.path, f.file))); if (readJSON(path.join(OUT, 'element.json'))?.at === doc.at) save(); } catch {}   // the size helps, but is not needed

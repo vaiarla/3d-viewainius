@@ -83,7 +83,7 @@ export function elements(WS, dir) {
   const home = path.join(WS, dir, 'imports'), age = f => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } }; if (!has(home)) return [];
   return fs.readdirSync(home).sort().flatMap(d => ['model.glb', 'source.glb', 'underlay.json'].filter(f => has(path.join(home, d, f))).map(f => {
     const plan = f === 'underlay.json', thumb = path.join(home, d, plan ? 'plan-thumb.png' : 'thumb.png');
-    return { name: d, kind: plan ? 'plan' : 'model', file: `imports/${d}/${f}`, thumb: age(thumb) > age(path.join(home, d, f)) ? `imports/${d}/${path.basename(thumb)}?t=${age(thumb) | 0}` : null };
+    return { name: d, kind: plan ? 'plan' : 'model', version: age(path.join(home, d, f)), file: `imports/${d}/${f}`, thumb: age(thumb) > age(path.join(home, d, f)) ? `imports/${d}/${path.basename(thumb)}?t=${age(thumb) | 0}` : null };
   }));
 }
 
@@ -123,7 +123,8 @@ async function importInto({ WS, OUT, buf, name, target, to, send, hold }) {
   const isFresh = () => { const f = path.join(WS, dir, 'model.js'); return !has(f) || untouched(f); };
   let fresh = isFresh();
   const what = library ? 'library item' : 'project';
-  const placed = !fresh && fs.readFileSync(path.join(WS, dir, 'model.js'), 'utf8').includes(`${rel}/underlay.json`);   // a newer version of a plan the model already loads
+  // a newer version of a plan the model already loads (a line that is commented out does not count). Asked after the conversion, like isFresh
+  const loadsPlan = () => !fresh && fs.readFileSync(path.join(WS, dir, 'model.js'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').includes(`${rel}/underlay.json`);
 
   if (kind === 'glb' || kind === 'step') {
     let file = `${rel}/source.glb`, size = null, offset = null, check = '';
@@ -150,9 +151,9 @@ async function importInto({ WS, OUT, buf, name, target, to, send, hold }) {
     const m = JSON.parse(fs.readFileSync(path.join(idir, 'underlay.json'), 'utf8'));
     fresh = isFresh(); if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title));
     const shown = m.layers.filter(l => l.visible);
-    return note(OUT, { name, kind, path: dir, created, placed, shown: fresh, file: `${dir}/${rel}/underlay.json`,
+    return note(OUT, { name, kind, path: dir, created, placed: loadsPlan(), shown: fresh, file: `${dir}/${rel}/underlay.json`,
       summary: `2D plan ${m.size_m.join(' × ')} m (units ${m.units}), ${m.segments} line segments, ${shown.length} of ${m.layers.length} layers shown, ${m.texts.length} texts`
-        + (fresh ? `; project ${dir} already shows it` : placed ? '; it replaced the earlier version that model.js already loads' : `; not placed yet: add \`await underlay('${rel}/underlay.json', { at: [x, 0, z], rot })\` to ${dir}/model.js`)
+        + (fresh ? `; project ${dir} already shows it` : loadsPlan() ? '; it replaced the earlier version that model.js already loads' : `; not placed yet: add \`await underlay('${rel}/underlay.json', { at: [x, 0, z], rot })\` to ${dir}/model.js`)
         + `. Main layers: ${shown.slice(0, 8).map(l => `${l.name} (${l.segments})`).join(', ')}.` + (m.warnings.length ? ` Warnings: ${m.warnings.join('; ')}` : '') });
   }
   if (kind === 'picture') {   // a scan, photo, screenshot or PDF of a plan: shown flat on the ground like a drawn plan, at an assumed size
@@ -167,9 +168,9 @@ async function importInto({ WS, OUT, buf, name, target, to, send, hold }) {
     const size_m = [PICTURE_ASSUMED_WIDTH_M, +(PICTURE_ASSUMED_WIDTH_M * px.height / px.width).toFixed(3)];
     fs.writeFileSync(path.join(idir, 'underlay.json'), JSON.stringify({ kind: 'picture', source: name, image, px: [px.width, px.height], size_m, scale: 'assumed', layers: [], texts: [], warnings: [] }, null, 2));
     fresh = isFresh(); if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title));
-    return note(OUT, { name, kind: pdf ? 'pdf' : 'picture', path: dir, created, placed, shown: fresh, file: `${dir}/${rel}/underlay.json`,
+    return note(OUT, { name, kind: pdf ? 'pdf' : 'picture', path: dir, created, placed: loadsPlan(), shown: fresh, file: `${dir}/${rel}/underlay.json`,
       summary: `${pdf ? 'PDF (first page only, as a picture)' : 'picture'} ${px.width} × ${px.height} px: read ${dir}/${rel}/${pdf ? 'source.pdf' : image} to see what it shows`
-        + (fresh ? `; project ${dir} already shows it flat on the ground` : placed ? '; it replaced the earlier version that model.js already loads' : `; not placed yet: add \`await underlay('${rel}/underlay.json', { at: [x, 0, z], rot, width })\` to ${dir}/model.js`)
+        + (fresh ? `; project ${dir} already shows it flat on the ground` : loadsPlan() ? '; it replaced the earlier version that model.js already loads' : `; not placed yet: add \`await underlay('${rel}/underlay.json', { at: [x, 0, z], rot, width })\` to ${dir}/model.js`)
         + `. It has no scale: it is shown ${PICTURE_ASSUMED_WIDTH_M} m wide as a guess. Do not build on that guess. Find a dimension written on it (use the longest, check with a second). If there is none, tell the user the drawing has no dimensions and ask whether they know one or can measure one (a wall, a window, a door), and to mark it with D any way they like. Read the mark for what they mean (an arrow at a wall means that wall, corner to corner); if they gave no number, ask for it. Then set underlay's { width } in metres (current width x real length / the same length at the current scale). Steps: the skill's "A plan with no scale".` });
   }
   if (kind === 'skp') {
