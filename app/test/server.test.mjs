@@ -260,6 +260,15 @@ test('move stops for an item used by a project of the same name or in a loop, an
   fs.writeFileSync(path.join(ws, proj.path, 'project.json'), '{ "name": "Barn", "notes": ["keep"], }');
   assert.equal(await move(proj.path), 409); assert.match(readWs(proj.path, 'project.json'), /keep/);
 });
+test('saved views: kept beside the model, moved with it, only positions are accepted', async () => {
+  const p = (await drop('viewed.glb', await boxGlb(), { to: 'projects' })).path, url = q => `${B}/api/views?path=${encodeURIComponent(q)}`, post = (q, v) => fetch(url(q), { method: 'POST', body: JSON.stringify(v) });
+  const v = { name: 'Door', pos: [1, 2, 3], target: [0, 0, 0] }; assert.deepEqual(await fetch(url(p)).then(r => r.json()), []);
+  assert.equal((await post(p, [{ ...v, extra: 1 }])).status, 200); assert.deepEqual(await fetch(url(p)).then(r => r.json()), [v]);
+  for (const bad of [{}, [{ name: 'x' }], [{ ...v, pos: [1, 2] }], [{ ...v, target: [1, 2, 'a'] }]]) assert.equal((await post(p, bad)).status, 400);
+  for (const bad of ['../out', 'projects', 'projects/none', p + '/imports']) assert.equal((await post(bad, [v])).status, 400);
+  const moved = await fetch(`${B}/api/move?path=${encodeURIComponent(p)}`, { method: 'POST' }).then(r => r.json()); assert.deepEqual(await fetch(url(moved.path)).then(r => r.json()), [v]);
+});
+
 test('elements: imported files are listed, a clicked one is told to Claude once, only a real one can be chosen', async () => {
   const post = (route, body) => fetch(`${B}${route}`, { method: 'POST', body }), hook = () => post('/api/hook', JSON.stringify({ cwd: ws })).then(r => r.text());
   const list = p => fetch(`${B}/api/elements?path=${encodeURIComponent(p)}`).then(r => r.json()), glb = await boxGlb();

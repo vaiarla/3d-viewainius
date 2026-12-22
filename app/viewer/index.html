@@ -38,7 +38,8 @@ header{position:relative;display:flex;align-items:center;gap:14px;padding:8px 12
 #claudebtn{overflow:hidden;white-space:nowrap}#beer{text-decoration:none;padding:2px 7px;display:inline-flex;align-items:center;color:#F3E6D0}#beer[hidden]{display:none}#setup .must{color:var(--acc2);font-weight:600}#cstate{margin-left:7px;font-weight:400;opacity:.75}#cstate:empty{display:none}
 @media (prefers-reduced-motion:reduce){#cdot{animation:none!important}}
 .sfoot{color:var(--mid);font-size:12px;display:flex;gap:12px;justify-content:space-between}.sfoot a{color:var(--acc2)}
-#plugins{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:#0006}
+#plugins,#settings{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:#0006}#settings[hidden]{display:none}
+#settings .chips{display:flex;flex-wrap:wrap;gap:6px}#settings p{color:var(--mid);font-size:12px;margin:12px 0 0}.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 14px}.g3 div{background:var(--chip);border:1px solid var(--chipb);border-radius:9px;padding:14px 10px;text-align:center;color:var(--mid);font-size:12px}.g3 b{display:block;color:var(--ink);font-size:14px;margin-bottom:3px}
 .pbox{position:relative;width:min(640px,92vw);max-height:84vh;overflow:auto;padding:16px 18px}
 .phd{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}.phd b{font-size:16px}.phd span{color:var(--mid);flex:1}
 .plug{border:1px solid var(--rule);border-radius:10px;padding:10px 12px;margin:0 0 10px;display:grid;gap:4px}
@@ -103,18 +104,26 @@ section{position:absolute;inset:0;display:none}section.on{display:block}
 #napkin .ink{width:24px;height:24px;border-radius:50%;border:2px solid var(--panel);background:var(--ink);outline:1px solid var(--chipb);cursor:pointer;padding:0}#napkin .ink[aria-pressed=true]{outline:2.5px solid var(--acc2);transform:scale(1.12)}
 #napkin .sep{width:1px;height:18px;background:var(--rule);margin:0 2px}#napkin .note{font-size:11.5px;color:var(--mid);margin:0 4px}
 canvas.markup{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
-#markbar{overflow:hidden;white-space:nowrap;left:50%;transform:translateX(-50%);bottom:12px;padding:6px;display:flex;gap:4px;align-items:center;z-index:3;max-width:calc(100% - 24px);flex-wrap:wrap}
+#markbar{width:max-content;box-sizing:border-box;overflow:hidden;white-space:nowrap;left:50%;transform:translateX(-50%);bottom:12px;padding:6px;display:flex;gap:4px;align-items:center;z-index:3;max-width:calc(100% - 24px);flex-wrap:wrap}
 #markbar .sep{width:1px;height:18px;background:var(--rule);margin:0 4px}#markbar .note{font-size:11.5px;color:var(--mid);margin:0 4px}
 #err.on~#markbar{bottom:auto;top:12px;left:auto;right:300px;transform:none}
 #menu{position:fixed;z-index:20;min-width:210px;padding:5px;display:grid}
 #menu button{border:0;background:none;color:var(--ink);font:13px var(--f);text-align:left;padding:5px 10px;border-radius:5px;cursor:pointer}
+#menu small{float:right;color:var(--mid);font:11px var(--mono)}.chip.more{padding:3px 5px;margin-left:-3px}.chip.more svg{display:block;height:15px}
 #menu button:hover{background:var(--acc);color:#fff}#menu .bad{color:var(--bad)}#menu button:disabled{opacity:.45;background:none;color:var(--ink);cursor:default}#menu hr{border:0;border-top:1px solid var(--rule);margin:4px 0}
 #menu .warn{font-size:11.5px;color:#b26a00;padding:2px 10px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);top:54px;z-index:21;padding:8px 14px;font-size:12.5px}
 input.ren{font:600 13px var(--f);width:100%;padding:2px 4px;margin:8px 10px 0;width:calc(100% - 20px)}
 /* the right column: Info at the top, the project's elements at the bottom; Info gives way when both are tall */
 #right{position:absolute;z-index:5;right:12px;top:12px;bottom:12px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;gap:8px;pointer-events:none}
-#right>.float{position:relative;pointer-events:auto}
+#right .float{position:relative;pointer-events:auto}#righttop{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-height:0}
+#viewbar{flex:none;padding:5px;display:flex;gap:4px}#viewpanel{flex:none;width:240px;box-sizing:border-box;padding:6px 8px 8px}#viewpanel[hidden],#cube[hidden]{display:none}#viewpanel .sc{max-height:min(170px,24vh);overflow:auto}
+#viewpanel kbd{float:right;font:10.5px var(--mono);color:var(--mid)}#viewpanel .cbx{margin:3px 0 4px;padding:2px 7px}#viewpanel input.ren{margin:3px 0 0;width:100%;box-sizing:border-box}
+.vr{display:flex}.vr .vrow{flex:1;min-width:0}.vx{border:0;background:none;color:var(--mid);font:15px/1 var(--f);padding:0 7px;cursor:pointer;opacity:0}.vr:hover .vx,.vx:focus-visible{opacity:1}.vx:hover{color:var(--bad)}
+#cube{flex:none;width:104px;height:104px;margin-right:8px;display:grid;place-items:center;perspective:420px}.cb{position:relative;width:58px;height:58px;transform-style:preserve-3d}
+.cf{position:absolute;inset:0;border:1px solid #8a7a6c;background:#efe8dcf2;color:#2B1B12;font:600 12px var(--f);padding:0;cursor:pointer;backface-visibility:hidden;-webkit-backface-visibility:hidden;pointer-events:auto}.cf:hover{background:var(--acc2)}
+.cf.front{transform:translateZ(29px)}.cf.back{transform:rotateY(180deg) translateZ(29px)}.cf.right{transform:rotateY(90deg) translateZ(29px)}.cf.left{transform:rotateY(-90deg) translateZ(29px)}.cf.top{transform:rotateX(90deg) translateZ(29px)}
+.mdot{width:9px;height:9px;border-radius:50%;background:#2A5FFF;border:2px solid #fff;box-sizing:border-box}
 #elements{flex:none;width:240px;box-sizing:border-box;padding:0 8px 6px;font-size:12px}#elements[hidden]{display:none}#elements .ph{min-height:30px;padding:4px}#elements .ph em{flex:1;font:12px var(--f);letter-spacing:0;text-transform:none;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .els{max-height:min(268px,34vh);overflow:auto}.el{display:flex;gap:10px;align-items:center;width:100%;box-sizing:border-box;margin:0 0 5px;padding:5px;border:1px solid var(--chipb);border-radius:8px;background:var(--chip);color:var(--ink);font:12px var(--f);text-align:left;cursor:pointer}
 .el:hover{border-color:var(--mid)}.el[aria-pressed=true]{border-color:var(--acc2);box-shadow:inset 0 0 0 1px var(--acc2)}.el .im{width:58px;height:45px;flex:none;border-radius:5px;background:#d3d1cd center/cover}
@@ -159,10 +168,10 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mid)
   <section id="preview" class="on">
     <div id="stage"><div id="empty">Open an item from the Library or a project,<br>or ask Claude Code to open one.</div></div>
     <div id="controls"></div>
-    <div id="right"><div id="info" class="float"></div><div id="elements" class="float" hidden></div></div>
+    <div id="right"><div id="righttop"><div id="viewbar" class="float"></div><div id="viewpanel" class="float" hidden></div><div id="cube" hidden></div><div id="info" class="float"></div></div><div id="elements" class="float" hidden></div></div>
     <div id="err" class="float"></div>
     <div id="markbar" class="float"></div>
-    <div id="hint"><span id="ver"></span>drag rotate · scroll zoom · right-drag pan · I info</div>
+    <div id="hint"><span id="ver"></span><span id="keys"></span></div>
   </section>
   <section id="library" class="browse"><div class="bar"><input id="q" placeholder="Search library" type="search"></div><div id="libList"></div></section>
   <section id="projects" class="browse"><div id="projList"></div></section>
@@ -171,6 +180,7 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mid)
 <div id="updnote" class="float" hidden title="Click to close"></div>
 <div id="drop" hidden><div><b></b><em></em><span></span></div></div>
 <div id="setup" hidden><div class="pbox float"><div class="phd"><b>Set up 3D Viewainius</b><span>Three steps, once.</span><button class="hbtn" data-close>Close</button></div><div id="sbody"></div></div></div>
+<div id="settings" hidden><div class="pbox float"><div class="phd"><b>Settings</b><span>Camera controls</span><button class="hbtn" data-close>Close</button></div><div data-body></div></div></div>
 <div id="plugins" hidden><div class="pbox float"><div class="phd"><b>Plugins</b><span>Readers for closed CAD formats. Read the terms, then install.</span><button class="hbtn" data-close>Close</button></div><div id="plist"></div></div></div>
 <script type="importmap">{ "imports": { "three": "/app/node_modules/three/build/three.module.js", "three/addons/": "/app/node_modules/three/examples/jsm/", "signature_pad": "/app/node_modules/signature_pad/dist/signature_pad.js", "camera-controls": "/app/node_modules/camera-controls/dist/camera-controls.module.js", "three-mesh-bvh": "/app/node_modules/three-mesh-bvh/build/index.module.js" } }</script>
 <script type="module" src="/app/viewer/main.js"></script>

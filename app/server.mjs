@@ -179,7 +179,7 @@ function useWorkspace(ws) {
   current = readJSON(path.join(OUT, 'state.json'))?.open || null;
   wsWatch?.close();
   wsWatch = fs.watch(WS, { recursive: true }, (_e, f) => {
-    if (!f || f.startsWith('.viewer') || f.includes('.DS_Store') || /(^|\/)(plan-)?thumb\.png$/.test(f)) return;
+    if (!f || f.startsWith('.viewer') || f.includes('.DS_Store') || /(^|\/)((plan-)?thumb\.png|views\.json)$/.test(f)) return;
     changed.add(f.split(path.sep).join('/'));
     clearTimeout(timer); timer = setTimeout(() => { send({ type: 'change', paths: [...changed] }); changed = new Set(); }, 120);
   });
@@ -420,6 +420,15 @@ http.createServer(async (req, res) => {
       }
       if (!abs || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'bad path' });
       fs.writeFileSync(path.join(abs, 'thumb.png'), await body(req)); return json(res, 200, { ok: true });
+    }
+    if (p === '/api/views') {   // the views the user saved for one model: camera positions only, next to its model.js so they move with it
+      const rel = u.searchParams.get('path') || '', abs = inside(WS, rel), file = abs && path.join(abs, 'views.json');
+      if (!abs || !/^(library\/items|projects)\/[^/.][^/]*$/.test(rel) || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'bad path' });
+      if (req.method !== 'POST') return json(res, 200, readJSON(file) || []);
+      const xyz = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+      let list; try { list = JSON.parse((await body(req, 65536)).toString()); } catch { return json(res, 400, { error: 'not a list of views' }); }
+      if (!Array.isArray(list) || !list.every(v => v && typeof v.name === 'string' && xyz(v.pos) && xyz(v.target))) return json(res, 400, { error: 'not a list of views' });
+      fs.writeFileSync(file, JSON.stringify(list.map(({ name, pos, target }) => ({ name: name.slice(0, 60), pos, target })), null, 2)); return json(res, 200, { ok: true });
     }
     // ---- static files ----
     let file = null;

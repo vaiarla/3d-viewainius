@@ -4,6 +4,7 @@ import { createStage, whereFrom } from './stage.js';
 import { createMarkup } from './markup.js';
 import { createNapkin } from './napkin.js';
 import { createCards } from './cards.js';
+import { createViewbar } from './viewbar.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -50,7 +51,8 @@ async function open(dir, { keepCamera = false } = {}) {
       stage.setCamera(saved.cam); Object.assign(rep, stage.report());
     }
     lastGood = dir; $('#err').classList.remove('on'); $('#empty')?.remove();
-    if (switching) markup.clear();
+    if (switching) markup.clear(); markup.unmeasure();
+    viewbar.build(dir, keepCamera && !switching ? undefined : saved ? null : stage.model.views[0]?.key ?? '');
     buildControls(); await buildInfo(dir); await buildElements();
     status({ ...rep, elements: elementNames() });
     saveThumb(dir);   // library items and projects both get a card picture
@@ -117,11 +119,8 @@ $('#elements').addEventListener('click', e => { const b = e.target.closest('[dat
 // Four cards the user arranges (cards.js): View, Layers, Options, Sliders. A card with nothing in it is hidden.
 const cards = createCards($('#controls'));
 const GROUPS = { model: '3D model', plans: '2D plans', notes: 'Annotations' };
-let activeView = null;
 function buildControls() {
   const m = stage.model, el = $('#controls');
-  const views = m.views.length ? m.views : [{ key: '', name: 'Fit' }];
-  activeView = views[0].key ?? '';
   const hasLabels = (() => { let n = 0; m.root.traverse(o => { if (o.userData.isLabel && o.userData.style !== 'dm') n++; }); return n > 0; })();
   const box = (attr, name, tag = '') => `<button class="cbx" ${attr}><i></i>${esc(name)}${tag ? `<small>${esc(tag)}</small>` : ''}</button>`;
   // layers by heading: 3D model, 2D plans, annotations, then any heading a model named itself
@@ -136,14 +135,12 @@ function buildControls() {
   const options = m.controls.filter(c => c.type !== 'slider'), sliders = m.controls.filter(c => c.type === 'slider');
   const lang = m.langs.size > 1 ? `<div class="gh">Language</div><div class="chips">${[...m.langs].map(l => `<button class="chip" data-lang="${l}" aria-pressed="${stage.lang === l}">${l.toUpperCase()}</button>`).join('')}</div>` : '';
   const card = id => `<div id="${id}" class="float ctl"></div>`;
-  el.innerHTML = ['ctl-view', 'ctl-layers', 'ctl-options', 'ctl-sliders'].map(card).join('');
-  panel('ctl-view', 'View', `<div class="sc">${views.map(v => `<button class="vrow" data-v="${esc(v.key ?? '')}">${esc(T(v.name))}</button>`).join('')}</div>`, { sum: '', folded: true });
+  el.innerHTML = ['ctl-layers', 'ctl-options', 'ctl-sliders'].map(card).join('');
   if (filled.length) panel('ctl-layers', 'Layers', `<div class="sc">${layersHtml}</div>`, { sum: '' }); else $('#ctl-layers').hidden = true;
   if (options.length || lang) panel('ctl-options', 'Options', `<div class="sc">${options.map(ctl).join('')}${lang}</div>`, { sum: '' }); else $('#ctl-options').hidden = true;
   if (sliders.length) panel('ctl-sliders', 'Sliders', `<div class="sc">${sliders.map(ctl).join('')}</div>`, { sum: '' }); else $('#ctl-sliders').hidden = true;
   el.onclick = e => {
     const b = e.target.closest('button'); if (!b || b.closest('.ph')) return;
-    if ('v' in b.dataset) { activeView = b.dataset.v; stage.goView(b.dataset.v || null); }
     if ('l' in b.dataset) { const on = b.getAttribute('aria-pressed') !== 'true';
       if (b.dataset.l === '__labels') stage.setLabels(on); else stage.setLayer(b.dataset.l, on); }
     if ('all' in b.dataset || 'none' in b.dataset) b.closest('.gh').nextElementSibling.querySelectorAll('[data-l]').forEach(x => {
@@ -163,7 +160,6 @@ function buildControls() {
 // a model, a view or Claude changed a control, layer or view: update the cards and their one-line summaries
 function syncControls() {
   const m = stage.model, el = $('#controls'); if (!m) return;
-  el.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === activeView));
   el.querySelectorAll('[data-l]').forEach(b => b.setAttribute('aria-pressed', b.dataset.l === '__labels' ? stage.labelsOn : m.layers.get(b.dataset.l)?.visible ?? false));
   el.querySelectorAll('[data-c]').forEach(b => { const c = m.controls.find(c => c.key === b.dataset.c); if (!c) return;
     if (b.tagName === 'INPUT') { const v = c.range ? c.value : [c.min, c.value], pct = x => (x - c.min) / (c.max - c.min) * 100;
@@ -173,14 +169,13 @@ function syncControls() {
     else b.setAttribute('aria-pressed', c.type === 'toggle' ? c.value : c.value === b.dataset.val); });
   const sum = (id, html) => { const s = $(`#${id} .ph em`); if (s) s.innerHTML = html; };
   const on = sel => { const all = [...el.querySelectorAll(sel)]; return `<small>${all.filter(b => b.getAttribute('aria-pressed') === 'true').length}/${all.length} on</small>`; };
-  sum('ctl-view', esc(el.querySelector('[data-v][aria-pressed=true]')?.textContent ?? ''));
   sum('ctl-layers', on('.cbx[data-l]'));
   const toggles = el.querySelectorAll('#ctl-options .cbx[data-c]').length;
   sum('ctl-options', toggles ? on('#ctl-options .cbx[data-c]') : '');
   sum('ctl-sliders', `<small>${m.controls.filter(c => c.type === 'slider').length}</small>`);
 }
 // Claude or bin/viewer switched the view
-function showView(key) { activeView = key || ''; syncControls(); }
+function showView(key) { viewbar.show(key || ''); syncControls(); }
 
 async function buildInfo(dir) {
   const meta = await fetch(`/ws/${dir}/${dir.startsWith('projects/') ? 'project' : 'item'}.json`).then(r => r.ok ? r.json() : {}).catch(() => ({}));
@@ -195,15 +190,20 @@ async function buildInfo(dir) {
     (meta.notes?.length ? `<ul>${meta.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '') +
     (rep.warnings.length ? `<ul style="color:var(--bad)">${rep.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''));
 }
-addEventListener('keydown', e => { if (e.target.closest('input')) return;
+addEventListener('keydown', e => { if (e.target.closest('input') || e.metaKey || e.ctrlKey || e.altKey) return;   // Cmd+M and the like belong to the Mac
   if (napkin.isOpen()) { if (e.key === 'n' || e.key === 'Escape') napkin.toggle(); return; }   // the sheet covers the model: its keys only
   if (e.key === 'n') napkin.toggle();
   if (e.key === 'i') $('#info [data-collapse]')?.click();
-  if (e.key === 's' || e.key === 'd' || e.key === 'Escape') markup.key(e); });
+  if (!$('#preview').classList.contains('on')) return;
+  if (e.key === 'f') viewbar.fit(); if (e.key === '0') viewbar.home();
+  if (e.key === 'Escape' && (!menu.hidden ? (hideMenu(), true) : viewbar.close())) return;
+  if (['s', 'v', 'm', 'd', 'Escape'].includes(e.key)) markup.key(e); });
 
 // ---------- select and draw: point Claude Code at things ----------
 const napkin = createNapkin({ stageEl: $('#stage'), getPath: () => current, toast });
-const markup = createMarkup({ stage, stageEl: $('#stage'), bar: $('#markbar'), getPath: () => current, onNapkin: () => napkin.toggle(), onClaude: goToClaude });
+const viewbar = createViewbar({ stage, bar: $('#viewbar'), panel: $('#viewpanel'), cube: $('#cube'), settings: $('#settings'), hint: $('#keys'), getPath: () => current, esc, toast,
+  onView: key => { stage.goView(key || null); showView(key); } });
+const markup = createMarkup({ stage, stageEl: $('#stage'), bar: $('#markbar'), menu: $('#menu'), onSettings: () => viewbar.showSettings(), getPath: () => current, onNapkin: () => napkin.toggle(), onClaude: goToClaude });
 // Bring the terminal of the Claude session in this workspace to the front; none running: start one, or show how to install it
 async function goToClaude() {
   const r = await fetch('/api/claude/front', { method: 'POST' }).then(r => r.json()).catch(() => ({}));
@@ -425,7 +425,7 @@ function connect() {
     if (m.type === 'consumed') markup.consumed();
     if (m.type === 'element-seen') { elementSent = true; drawElements(); }
     if (m.type === 'napkin-seen') napkin.consumed();
-    if (m.type === 'moved' && current === m.from) { current = m.to; if (lastGood === m.from) lastGood = m.to; }   // same model, new folder: its marks stay
+    if (m.type === 'moved' && current === m.from) { current = m.to; viewbar.moved(m.from, m.to); if (lastGood === m.from) lastGood = m.to; }   // same model, new folder: its marks stay
     if (m.type === 'open') { tab('preview'); open(m.path); }
     if (m.type === 'plugin') pluginEvent(m);
     if (m.type === 'workspace') { refreshLists(); setupState(); loadInfo(); }
