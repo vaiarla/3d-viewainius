@@ -85,3 +85,17 @@ Status: FIXED 2026-12-21 · Severity: low · Found: 2026-12-21 (code review of t
 - **Cause:** `hitAt()` in `app/viewer/stage.js` runs on every left mouse-down to find the turning point, and Three's raycaster tests every triangle (no acceleration structure).
 - **Fix:** meshes of 20 000 triangles or more get a BVH (`three-mesh-bvh` 0.10.1, MIT) right after the model is on screen (`speedUpPicking()` in `stage.js`). Measured in headless Chrome on a 998 000-triangle mesh: a pick took 31.6 ms before, 0.22 ms after; making the BVH takes 164 ms once per load.
 - **Test:** `large meshes get a BVH after loading, from a pinned three-mesh-bvh in the importmap (BUG-012)` in `app/test/contract.test.mjs`.
+
+## BUG-013 — The search for old model code can miss a model, or offer something needless
+Status: OPEN · Severity: low · Found: 2026-12-22 (code review of pull request #18)
+- **Symptom:** (a) a project that places an item whose door already opens can get the offer to make doors open; (b) a model with a function of its own called `hinge` or `slide`, or with one part that already moves, gets no offer for its other doors; (c) a section cut switched by a `toggle` or `choice` instead of a `slider` is not found.
+- **Cause:** `UPGRADES` in `app/upgrades.mjs` looks for words in the `model.js` of the open model only.
+- **Why open:** Claude reads the model and asks before it changes anything, so the cost is one needless or missing sentence. None of the owner's 15 models had case (b) or (c) on 2026-12-22.
+- **Idea:** leave out words inside `place()` calls; count only `hinge`/`slide` taken from `ctx`; accept `toggle(` and `choice(` beside `slider(`.
+
+## BUG-014 — What was offered for a model is remembered by its folder name
+Status: OPEN · Severity: low · Found: 2026-12-22 (code review of pull request #18)
+- **Symptom:** a model moved between Library and Projects gets the same offer a second time; a new model with the folder name of a trashed one gets none.
+- **Cause:** `.viewer/upgrades.json` is keyed by path; `/api/move` and `/api/delete` in `app/server.mjs` do not update it.
+- **Why open:** nothing is lost or changed, and "bring this model up to date" always lists everything.
+- **Idea:** rename the key in `/api/move`, drop it in `/api/delete`.
