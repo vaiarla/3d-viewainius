@@ -105,7 +105,10 @@ export default async function build(ctx) {
 
 ## Imports
 
+The tab a file is dropped on decides where it goes: Preview = into the open project, Library = a new library item (models only), Projects = a new project. The `import` tool takes the same choice as `to`. In a new item or project the file is already shown; in a project that has a model it is only saved: place it where the user wants it.
+
+- **GLB** is saved as `imports/<name>/source.glb`. The note gives its size and the position that puts its front bottom centre at the origin. Compare the size with the real product.
 - **DWG/DXF** dropped on the window (or the `import` tool) become `imports/<name>/underlay.{json,bin}` in the open project, or a new project that already shows the plan. `underlay.json` lists its layers, size and units: use `only`/`hide` to pick layers.
 - **SketchUp (.skp)** gets a pre-flight report (faces, parts, hidden objects, sizes). SketchUp models are often heavy or messy: take sizes from the report and redraw natively rather than importing geometry. Report sizes are [x, y, z] in SketchUp's axes, z up: in the viewer that is x, z (depth), y (height).
-- **STEP** becomes a library item with `model.glb`. Check its size against the datasheet; the up axis varies by supplier.
+- **STEP** is converted to `model.glb` (without `to`, the `import` tool makes a library item). Check its size against the datasheet; the up axis varies by supplier.
 - DWG needs the LibreDWG plugin and SketchUp needs SketchUp installed: the user installs them from the app's Plugins panel.

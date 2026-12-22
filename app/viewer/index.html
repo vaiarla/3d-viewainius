@@ -21,8 +21,8 @@ header{position:relative;display:flex;align-items:center;gap:14px;padding:8px 12
 .tabs button[aria-selected=true]{background:var(--acc);color:#fff;box-shadow:0 1px 2px #0003}
 #where{font:12px var(--mono);color:var(--mid);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hbtn{border:1px solid var(--chipb);background:var(--chip);color:var(--ink);font:500 12px var(--f);padding:4px 10px;border-radius:6px;cursor:pointer}.hbtn:hover{border-color:var(--acc)}
-#drop{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:light-dark(#F6EBD3cc,#1E140Dcc);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);pointer-events:none}
-#drop>div{border:2px dashed var(--acc);border-radius:16px;padding:34px 46px;display:grid;gap:8px;text-align:center;background:var(--panel)}#drop b{font-size:20px}#drop em{font:12.5px var(--m);color:var(--acc2)}#drop span{color:var(--mid)}
+#drop{position:fixed;inset:44px 0 0;z-index:50;display:grid;place-items:center;background:light-dark(#F6EBD3cc,#1E140Dcc);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);pointer-events:none}
+#drop>div{border:2px dashed var(--acc);border-radius:16px;padding:34px 46px;display:grid;gap:8px;text-align:center;background:var(--panel)}#drop b{font-size:20px}#drop em{font:12.5px var(--m);color:light-dark(var(--acc),var(--acc2))}#drop span{color:var(--mid)}
 #setup{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:#0006}
 .step{border:1px solid var(--rule);border-radius:10px;padding:10px 12px;margin:0 0 10px;display:grid;gap:6px}.step h4{margin:0;font-size:14px;display:flex;gap:8px;align-items:center}
 .step h4 .n{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font:600 11px var(--f);background:var(--chip);border:1px solid var(--chipb)}.step.done h4 .n{background:var(--acc2);color:var(--acc2ink);border-color:var(--acc2)}

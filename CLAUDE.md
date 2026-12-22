@@ -102,12 +102,13 @@ After each change: run `status`, and if it reports an error, fix it before going
 
 ## Importing CAD
 
-**Drag and drop onto the app window** (owner's main workflow: a 2D layout first, then place equipment on it):
+**Drag and drop onto the app window** (owner's main workflow: a 2D layout first, then place equipment on it).
+**The open tab decides where a file goes** (owner, 2026-12-22: only the user knows whether a model is a project or an element): Preview = the open project (a new one when none is open), Library = a new item (models only; a plan is refused with a message), Projects = a new project. Right-click a card to move it between Library and Projects (blocked while a project places the item).
 - DWG/DXF → `imports/<name>/underlay.{json,bin}` in the open project (or a new project that already shows it). Place it in `model.js` with
   `await underlay('imports/<name>/underlay.json', { at: [x, 0, z], rot, only: [...layers], hide: [...], opacity })`: plan x → x, plan y → −z, metres, relative to the plan's lower-left corner (`meta.origin_m` keeps the drawing's own coordinates). Plan layers that were off in the drawing stay off.
 - PNG/JPG/WebP/PDF (a scan, photo or PDF of a plan) → the same kind of underlay, as a picture flat on the ground. PDF: first page only. It has **no scale** (shown 10 m wide as a guess): find a written dimension, or tell the user the drawing has no dimensions and ask for one real length, marked (D) any way they like. Read the mark for what they mean (an arrow at a wall means that wall, corner to corner); ask for the number if it is missing. Then set `underlay(..., { width })` in metres. Steps: the skill's "A plan with no scale".
 - **+ New project** (Projects tab) starts an empty project; the first plan or picture dropped into it becomes its model.
-- SKP → SketchUp pre-flight report in `imports/<name>/` (redraw natively from its sizes). STEP → a new library item.
+- SKP → SketchUp pre-flight report in `imports/<name>/` (redraw natively from its sizes). STEP and GLB → `model.glb`/`source.glb` with a starter `model.js`.
 - The prompt hook tells Claude what was dropped (once). `node app/importers/dxf.mjs <file> <out-dir>` does the same by hand.
 - **Plugins** (top bar): readers for closed formats with licence, terms and one-click install (Homebrew). Defined in `app/imports.mjs`. LibreDWG (GPL) reads DWG; keep it a separate tool the user installs, never bundled into the app.
 

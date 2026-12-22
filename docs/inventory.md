@@ -31,7 +31,10 @@ and why it does not fit before building another.
 | Find an installed tool or app, show a file, open a terminal, anything Mac-only | `platform.mjs`: `findTool()`, `openTerminal()`, `openTerminalScript()`, `sketchupApp()`, `launchApp()`, `reveal()`, `openTerminal()`, `isSystemFolder()` |
 | Is there a newer release; install it | `updateState()`, `startUpdate()` in `server.mjs` (`/api/update`); addresses in `paths.mjs` (`RELEASES_PAGE`, `RELEASES_API`, `CASK`) |
 | The app's version | `VERSION` in `paths.mjs` (reads the `VERSION` file); the viewer gets it from `/api/info` |
-| Import a file of any supported kind | `importFile()` in `imports.mjs` (one entry point for drop, CLI and Claude's tool) |
+| Import a file of any supported kind | `importFile()` in `imports.mjs` (one entry point for drop, CLI and Claude's tool; `to` = the tab: preview, library, projects) |
+| Write the first `model.js` and `item.json` around an imported file | `importers/scaffold.mjs`; size and origin of a GLB: `importers/measure-glb.mjs` |
+| A folder name nothing uses yet | `freeId()` in `imports.mjs` |
+| Move an item or project between Library and Projects | `POST /api/move` in `server.mjs` |
 | A reader for a closed format (licence, terms, install) | an entry in `PLUGINS` in `imports.mjs` |
 | Something Claude should be able to do | a tool in `mcp.mjs` that calls an existing `/api` route |
 | Tell Claude about something once, with the next message | `note()` / `importNotes()` in `imports.mjs`, `contextText()` in `server.mjs` |
