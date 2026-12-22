@@ -69,6 +69,7 @@ and why it does not fit before building another.
 | Need | Use |
 |---|---|
 | Drive or check the running viewer from a terminal | `bin/viewer` |
+| Pass Claude Code's tool calls to the app (stdio to `/mcp`) | `claude-plugin/mcp/bridge.sh` |
 | Run every check | `bin/ci` |
 | Make a fresh clone ready (git hooks, packages) | `bin/setup-dev`; `bin/session-start` does the hooks part by itself when Claude starts |
 | Put a new release's version on the website (pull request) | `bin/update-website` |

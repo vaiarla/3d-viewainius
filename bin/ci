@@ -9,7 +9,7 @@ step() { print -P "%F{208}▸ $1%f"; }
 MISSING="$(../bin/missing-packages)"; [ -z "$MISSING" ] || { echo "packages missing ($MISSING): run npm install in app/"; exit 1; }
 step "lint (ESLint)";            npx eslint .
 step "tests (node --test)";      node --test test/
-step "shell scripts parse";      for f in "$ROOT"/bin/* "$ROOT"/mac/*.sh "$ROOT"/.githooks/*; do zsh -n "$f"; done
+step "shell scripts parse";      for f in "$ROOT"/bin/* "$ROOT"/mac/*.sh "$ROOT"/claude-plugin/*/*.sh "$ROOT"/.githooks/*; do zsh -n "$f"; done
 step "JSON files parse";         for f in "$ROOT"/.claude-plugin/marketplace.json "$ROOT"/claude-plugin/.claude-plugin/plugin.json "$ROOT"/claude-plugin/hooks/hooks.json "$ROOT"/.claude/settings.json; do node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$f"; done
 step "versions agree";           V="$(cat "$ROOT/VERSION")"; grep -q "\"version\": \"$V\"" "$ROOT/claude-plugin/.claude-plugin/plugin.json" || { echo "VERSION ($V) and claude-plugin/.claude-plugin/plugin.json disagree"; exit 1; }
 if command -v ruby >/dev/null;   then step "SketchUp script parses"; ruby -c importers/skp_preflight.rb >/dev/null; fi
