@@ -58,6 +58,7 @@ and why it does not fit before building another.
 | Drive or check the running viewer from a terminal | `bin/viewer` |
 | Run every check | `bin/ci` |
 | Make a fresh clone ready (git hooks, packages) | `bin/setup-dev`; `bin/session-start` does the hooks part by itself when Claude starts |
+| Put a new release's version on the website (pull request) | `bin/update-website` |
 | Which packages in `app/package.json` are not installed | `bin/missing-packages` (used by `bin/session-start` and `bin/ci`) |
 | Development app / release app and .dmg | `mac/build.sh` / `mac/release.sh` |
 | App icon with light and dark versions (macOS 26+) | `mac/AppIcon.icon/icon.json`, compiled by `mac/build.sh` from the owner's layers |

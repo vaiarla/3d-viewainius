@@ -65,6 +65,9 @@ T="$(mktemp -d)"; swiftc -O -o "$T/shortcut-icon" "$ROOT/mac/shortcut-icon.swift
 DMG="$DIST/3D-Viewainius-$VERSION.dmg"
 hdiutil create -quiet -volname "3D Viewainius" -srcfolder "$STAGE" -format UDZO -ov "$DMG"; rm -rf "$STAGE"
 shasum -a 256 "$DMG" | tee "$DMG.sha256"
+# the same .dmg under a name without the version: attach both to the GitHub release, so that
+# https://github.com/vaiarla/3d-viewainius/releases/latest/download/3D-Viewainius.dmg is always the newest one
+cp "$DMG" "$DIST/3D-Viewainius.dmg"
 du -sh "$APP" "$DMG"
 # keep the Homebrew cask in step with this .dmg (copy it to the tap repo when publishing)
 CASK="$ROOT/packaging/homebrew/3d-viewainius.rb"
