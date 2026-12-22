@@ -179,7 +179,7 @@ function useWorkspace(ws) {
   current = readJSON(path.join(OUT, 'state.json'))?.open || null;
   wsWatch?.close();
   wsWatch = fs.watch(WS, { recursive: true }, (_e, f) => {
-    if (!f || f.startsWith('.viewer') || f.includes('.DS_Store') || /(^|\/)(plan-)?thumb\.png$/.test(f)) return;
+    if (!f || f.startsWith('.viewer') || f.includes('.DS_Store') || /(^|\/)((plan-)?thumb\.png|views\.json(\.tmp)?)$/.test(f)) return;
     changed.add(f.split(path.sep).join('/'));
     clearTimeout(timer); timer = setTimeout(() => { send({ type: 'change', paths: [...changed] }); changed = new Set(); }, 120);
   });
@@ -420,6 +420,20 @@ http.createServer(async (req, res) => {
       }
       if (!abs || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'bad path' });
       fs.writeFileSync(path.join(abs, 'thumb.png'), await body(req)); return json(res, 200, { ok: true });
+    }
+    if (p === '/api/views') {   // the views the user saved for one model: camera positions only, next to its model.js so they move with it
+      const rel = u.searchParams.get('path') || '', abs = inside(WS, rel), file = abs && path.join(abs, 'views.json');
+      if (!abs || !/^(library\/items|projects)\/[^/.][^/]*$/.test(rel) || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'bad path' });
+      // a damaged file is said so and never written over
+      const have = () => { const l = fs.existsSync(file) ? readJSON(file) : []; return Array.isArray(l) ? l : null; }, damaged = () => json(res, 409, { error: 'views.json in the model folder is damaged: repair it or move it away' });
+      if (req.method !== 'POST') { const l = have(); return l ? json(res, 200, l) : damaged(); }
+      const xyz = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite), ok = v => v && typeof v.name === 'string' && xyz(v.pos) && xyz(v.target);
+      let c; try { c = JSON.parse((await body(req, 65536)).toString()); } catch { c = null; }
+      if (!ok(c?.add) && !ok(c?.remove)) return json(res, 400, { error: 'not a view' });
+      let l = have(); if (!l) return damaged();   // read after the last wait: two windows can save at the same time
+      if (c.add) l.push({ name: c.add.name.slice(0, 60), pos: c.add.pos, target: c.add.target });
+      else { const same = JSON.stringify([c.remove.name, c.remove.pos, c.remove.target]), i = l.findIndex(v => JSON.stringify([v.name, v.pos, v.target]) === same); if (i >= 0) l = l.toSpliced(i, 1); }
+      fs.writeFileSync(file + '.tmp', JSON.stringify(l, null, 2)); fs.renameSync(file + '.tmp', file); return json(res, 200, l);
     }
     // ---- static files ----
     let file = null;

@@ -17,8 +17,8 @@ export function createCards(area) {
   const clamp = c => put(c, ...fit(c, c.offsetLeft, c.offsetTop));
 
   // c changed height from old to h: the cards stacked right under it (by where they belong) move with it
-  function grew(c, old, h) {
-    const p = pos[c.id], w = c.offsetWidth; p[2] = h;
+  function grew(c, old, h) { const p = pos[c.id]; p[2] = h; push(p, old, h, c.offsetWidth, c); }
+  function push(p, old, h, w, c) {
     const follow = (x, bottom, seen) => { for (const o of cards()) { const q = pos[o.id];
       if (!q || seen.has(o) || q[0] >= x + w || q[0] + w <= x || Math.abs(q[1] - (bottom + GAP)) >= 3) continue;
       seen.add(o); const ob = q[1] + q[2]; q[1] += h - old; follow(q[0], ob, seen); } };
@@ -35,6 +35,8 @@ export function createCards(area) {
   // place the cards after the panel was (re)drawn: where they belong first (a card that is now taller or shorter,
   // e.g. another model with more layers, moves the cards under it), then new ones in a column on the left
   function layout() {
+    // the View card became the Views panel (0.2.17): the cards that were stacked under it close the gap
+    const gone = pos['ctl-view']; if (gone) { push(gone, gone[2] ?? 0, -GAP, 240); delete pos['ctl-view']; }
     const all = cards(), known = all.filter(c => pos[c.id]).sort((a, b) => pos[a.id][1] - pos[b.id][1]);
     for (const c of known) { if (pos[c.id][2] == null) pos[c.id][2] = c.offsetHeight; if (pos[c.id][2] !== c.offsetHeight) grew(c, pos[c.id][2], c.offsetHeight); }
     for (const c of all) if (!pos[c.id]) {   // under the lowest card on the left edge

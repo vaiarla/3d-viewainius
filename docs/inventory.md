@@ -52,7 +52,11 @@ and why it does not fit before building another.
 | Buttons, chips, colours | the CSS variables and `.chip`, `.hbtn` classes at the top of `index.html`: no new colours |
 | The visible surface under a screen point (raw hit) / with where it was made in model.js | `hitAt()` / `stage.pick()` in `stage.js` |
 | A picture of the view | `stage.snapshot()` (current camera), `stage.snapshotView()` (a named view, state restored) |
-| Selecting and drawing on the view (pointing at parts of the model) | `markup.js` |
+| Selecting and drawing on the view (pointing at parts of the model), Measure, Move, Zoom to box: the tools of the bottom bar | `markup.js` |
+| Which button or gesture turns, moves, zooms (sets of controls) | `PRESETS`, `actionFor()` in `navigation.js`; the user picks one in Settings (`viewbar.js`) |
+| Moving the camera from code | `stage.goView()` (a model's view), `lookFrom([x, y, z])` (whole model from a side), `fly(pos, target)`, `zoomToBox()`; never `ctl.setLookAt` directly |
+| The point under the mouse, on a corner when near one | `stage.snapPoint()` |
+| Views panel, view cube, saved views (`views.json` beside `model.js`, `/api/views`), Settings dialog | `viewbar.js` |
 | The Elements list (used library items and imported files) and which one the user selected | `elements()` in `imports.mjs`, `buildElements()` in `viewer/main.js`, told to Claude by `elementText()` in `server.mjs` |
 | A small picture of one imported file | `stage.picture()` |
 | A blank sheet to sketch on (the napkin) | `napkin.js`, drawing by the `signature_pad` library; told to Claude by `napkinText()` in `server.mjs` |

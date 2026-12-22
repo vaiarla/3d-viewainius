@@ -3,6 +3,13 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.17 — 2026-12-22
+- New **Views** button at the top right: Home (0), Fit (F), a cube to look from a side, the views of the model, and views you save yourself. It replaces the View card.
+- New **Measure** tool (M): click two points, corners are found by themselves. You see the length, and how far it goes across, up and deep.
+- **Settings** (small arrow next to Select): choose how the mouse and trackpad turn, move and zoom: Standard, Claude, SketchUp, Fusion or SolidWorks. Standard is the same as before.
+- Shift + drag now moves the model. The arrow menu also has Move and Zoom to box. V selects, like S.
+- Fixed: a pinch on the trackpad changed the lens, and no view could put that back. It now zooms like the wheel.
+
 ## 0.2.16 — 2026-12-22
 - New **Elements** list in the bottom right corner of a project: the library items it uses and the files you imported, each with a picture. A file you drop shows there at once, marked "Not in the model yet".
 - Click an element and Claude knows which one you mean ("replace all doors with this one"), or use its name.

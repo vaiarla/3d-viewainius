@@ -8,6 +8,9 @@ import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { Line2 } from 'three/addons/lines/Line2.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 T.ColorManagement.enabled = false;
-export const THREE = Object.freeze({ ...T, CSS2DRenderer, CSS2DObject, BufferGeometryUtils, RoomEnvironment, GLTFLoader, GLTFExporter });
+export const THREE = Object.freeze({ ...T, CSS2DRenderer, CSS2DObject, BufferGeometryUtils, RoomEnvironment, GLTFLoader, GLTFExporter, Line2, LineGeometry, LineMaterial });
 window.THREE = THREE;   // for the browser console

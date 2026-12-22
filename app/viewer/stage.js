@@ -3,6 +3,7 @@
 import { THREE } from './three.js';
 import { makeKit } from './kit.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';   // github.com/gkjohnson/three-mesh-bvh (MIT)
+import { createNavigation } from './navigation.js';
 import CameraControls from 'camera-controls';   // github.com/yomotsu/camera-controls (MIT)
 CameraControls.install({ THREE });
 
@@ -33,12 +34,13 @@ export function createStage(el, { base = '/ws/' } = {}) {
   const cam = new THREE.PerspectiveCamera(34, 1, 0.01, 60);
   const ctl = new CameraControls(cam, R.domElement); ctl.maxPolarAngle = Math.PI * 0.495; ctl.smoothTime = 0.12; ctl.draggingSmoothTime = 0.06;
   ctl.dollyToCursor = true;   // zoom towards the mouse pointer
+  const nav = createNavigation({ ctl, ACTION: CameraControls.ACTION, el, canvas: R.domElement });
   scene.add(new THREE.HemisphereLight('#f4f6f8', '#a9a9a4', 0.32));
   const sun = new THREE.DirectionalLight('#fff6ea', 0.8 * Math.PI)   /* x PI: Three 0.155+ light units */; scene.add(sun, sun.target);
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0002;
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: '#757877', roughness: 1, envMapIntensity: .1 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
-  const marks = new THREE.Group(); scene.add(marks);   // selection outlines (not part of the model)
+  const marks = new THREE.Group(), tools = new THREE.Group(); scene.add(marks, tools);   // selection outlines and the measured line (not part of the model)
   let grid = null;
   const kit = makeKit(THREE);
   const glb = new THREE.GLTFLoader();
@@ -232,11 +234,32 @@ export function createStage(el, { base = '/ws/' } = {}) {
     if (!keepCamera) goView(model.views[0]?.key, true);
     dirty = true; return report();
   }
-  function goView(key, instant, { cameraOnly = false } = {}) {   // cameraOnly: pictures move the camera, never the model's state
+  function goView(key, instant, { cameraOnly = false, quiet = cameraOnly } = {}) {   // quiet: the camera comes back after a picture   // cameraOnly: pictures move the camera, never the model's state
     const v = model?.views.find(v => v.key === key) || defaultView(model.box);
     if (!cameraOnly) { v.go?.(); hooks.changed?.(); }
+    fly(v.pos, v.target, instant, quiet);
+  }
+  function fly(pos, target, instant, quiet) {
+    if (!quiet) hooks.flown?.();
     const smooth = !instant && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    ctl.setFocalOffset(0, 0, 0, false); ctl.setLookAt(...v.pos, ...v.target, smooth); if (!smooth) ctl.update(0); else gliding = true; dirty = true;
+    ctl.setFocalOffset(0, 0, 0, false); const there = ctl.setLookAt(...pos, ...target, smooth); dirty = true;
+    if (smooth) { gliding = true; there.then(() => { gliding = false; }); } else ctl.update(0);   // the promise also ends a flight to where the camera already is, which brings no 'rest'
+  }
+  // the whole model, seen from a direction ([x, y, z], from the model to the eye); no direction: from where the camera is now
+  function lookFrom(d) {
+    if (!model) return; const v = defaultView(model.box), c = new THREE.Vector3(...v.target), far = c.distanceTo(new THREE.Vector3(...v.pos));
+    const dir = d ? new THREE.Vector3(...d) : ctl.getPosition(new THREE.Vector3()).sub(ctl.getTarget(new THREE.Vector3()));
+    fly(c.clone().addScaledVector(dir.normalize(), far).toArray(), v.target);
+  }
+  // fill the view with a rectangle of the screen (two corners, in page pixels), without turning the camera
+  function zoomToBox(x0, y0, x1, y1) {
+    const rc = R.domElement.getBoundingClientRect(), k = Math.max(Math.abs(x1 - x0) / rc.width, Math.abs(y1 - y0) / rc.height); if (!model || !(k > 0)) return;
+    const dir = cam.getWorldDirection(new THREE.Vector3()), mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    // how far away is what the rectangle shows: the nearest surface on a grid of points in it, else the turning point
+    let deep = Infinity; for (let i = 1; i < 6; i++) for (let j = 1; j < 6; j++) { const h = hitAt(x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * j / 6); if (h) deep = Math.min(deep, h.point.sub(cam.position).dot(dir)); }
+    if (deep === Infinity) deep = ctl.getTarget(new THREE.Vector3()).sub(cam.position).dot(dir);
+    aim(mx, my); const at = ray.ray.at(deep / ray.ray.direction.dot(dir), new THREE.Vector3());
+    fly(at.clone().addScaledVector(dir, -Math.max(deep * k, ctl.minDistance)).toArray(), at.toArray());
   }
   function getCamera() { const r = n => Math.round(n * 1000) / 1000;
     return { pos: ctl.getPosition(new THREE.Vector3()).toArray().map(r), target: ctl.getTarget(new THREE.Vector3()).toArray().map(r) }; }
@@ -262,13 +285,13 @@ export function createStage(el, { base = '/ws/' } = {}) {
       items: [...new Set(model.items)], loaded: [...new Set(model.loaded)], warnings, camera: getCamera() };
   }
 
-  // ---------- turning: a left-drag that starts on the model turns around the spot under the mouse ----------
+  // ---------- turning: a drag that starts on the model turns around the spot under the mouse ----------
   // (as in SketchUp and Fusion). setOrbitPoint keeps the picture still by giving the camera a focal offset; once the
   // camera comes to rest the offset is folded back into a plain position and target, which is all the rest of the app
   // (views, saved camera, status) knows about. A drag that starts on empty space turns around the target as before.
   let gliding = false, downAt = null;   // gliding: a view is still flying in (setOrbitPoint must not run then)
   el.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.target !== R.domElement || !ctl.enabled || gliding) return;
+    if (e.pointerType === 'touch' || !nav.turns(e) || e.target !== R.domElement || !ctl.enabled || gliding) return;
     const h = hitAt(e.clientX, e.clientY);
     if (!h || h.distance < ctl.minDistance || h.distance > ctl.maxDistance) return;   // outside the zoom limits the offset would not add up
     ctl.setOrbitPoint(h.point.x, h.point.y, h.point.z); downAt = [e.clientX, e.clientY];
@@ -286,11 +309,12 @@ export function createStage(el, { base = '/ws/' } = {}) {
 
   // ---------- picking: what is under a screen point ----------
   const ray = new THREE.Raycaster();
+  function aim(clientX, clientY) { const rc = R.domElement.getBoundingClientRect();
+    ray.setFromCamera({ x: (clientX - rc.left) / rc.width * 2 - 1, y: -(clientY - rc.top) / rc.height * 2 + 1 }, cam); }
   // the nearest visible surface under a screen point (hidden layers, dimensions, glass and cut-away parts don't count)
   function hitAt(clientX, clientY) {
     if (!model) return null;
-    const rc = R.domElement.getBoundingClientRect();
-    ray.setFromCamera({ x: (clientX - rc.left) / rc.width * 2 - 1, y: -(clientY - rc.top) / rc.height * 2 + 1 }, cam);
+    aim(clientX, clientY);
     const hits = ray.intersectObject(model.root, true).filter(h => {
       if (!(h.object.isMesh) || h.object.material?.visible === false) return false;
       for (let p = h.object; p; p = p.parent) { if (!p.visible || p.name === 'dims') return false; }
@@ -300,6 +324,24 @@ export function createStage(el, { base = '/ws/' } = {}) {
       return planes.every(pl => pl.distanceToPoint(h.point) >= 0);
     });
     return hits[0] || null;
+  }
+  // the point under the mouse for a measurement: a corner of the surface when one is within 12 pixels
+  function snapPoint(clientX, clientY) {
+    const h = hitAt(clientX, clientY); if (!h) return null; if (!h.face) return h.point.toArray();
+    const rc = R.domElement.getBoundingClientRect(), o = h.object, p = o.geometry.attributes.position, mx = o.matrixWorld.clone(), s = new THREE.Vector3(); let best = h.point, near = 12;
+    if (o.isInstancedMesh) { const m = new THREE.Matrix4(); o.getMatrixAt(h.instanceId, m); mx.multiply(m); }
+    for (const i of [h.face.a, h.face.b, h.face.c]) { const v = new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(mx); s.copy(v).project(cam); if (s.z > 1) continue;   // behind the camera
+      const d = Math.hypot((s.x + 1) / 2 * rc.width + rc.left - clientX, (1 - s.y) / 2 * rc.height + rc.top - clientY); if (d < near) { near = d; best = v; } }
+    return best.toArray();
+  }
+  // a measured line on the model: up to two points and a text. It stays in place when the camera moves
+  const css = (cls, text, at) => { const e = document.createElement('div'); e.className = cls; e.textContent = text; const o = new THREE.CSS2DObject(e); o.position.set(...at); tools.add(o); };
+  function showMeasure(pts = [], text = '') {
+    tools.children.slice().forEach(o => { tools.remove(o); o.element?.remove(); o.geometry?.dispose(); o.material?.dispose(); });
+    pts.forEach(p => css('mdot', '', p));
+    if (pts.length === 2) { const l = new THREE.Line2(new THREE.LineGeometry().setPositions(pts.flat()), new THREE.LineMaterial({ color: '#2A5FFF', linewidth: 3, depthTest: false, transparent: true })); l.renderOrder = 1000; tools.add(l);
+      css('lb dm', text, pts[0].map((v, i) => (v + pts[1][i]) / 2)); }
+    dirty = true;
   }
   function pick(clientX, clientY) {
     const h = hitAt(clientX, clientY); if (!h) return null;
@@ -337,7 +379,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   // a picture of a named view as the user would see it (roof lifted etc.), then everything is put back
   async function snapshotView({ view, width, labels = true } = {}) {
     const cam = getCamera(), ctl = model.controls.map(c => [c.key, JSON.stringify(c.value)]), lay = [...model.layers].map(([k, L]) => [k, L.visible]);
-    goView(view, true); await new Promise(r => setTimeout(r, 60));
+    goView(view, true, { quiet: true }); await new Promise(r => setTimeout(r, 60));
     const out = snapshot({ width, labels });
     for (const [k, v] of ctl) { const c = model.controls.find(c => c.key === k); if (c && JSON.stringify(c.value) !== v) { const o = JSON.parse(v); await setControl(k, Array.isArray(o) ? o.join(',') : o); } }
     for (const [k, on] of lay) setLayer(k, on);
@@ -346,7 +388,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   function snapshot({ view, width, labels = true, overlay } = {}) {
     const saved = getCamera();
     if (view !== undefined) goView(view, true, { cameraOnly: true });
-    render();
+    tools.visible = labels; render(); tools.visible = true;   // no measurement on a card picture
     const src = R.domElement, k = src.width / el.clientWidth;
     let out = document.createElement('canvas'); out.width = src.width; out.height = src.height;
     const c = out.getContext('2d'); c.drawImage(src, 0, 0);
@@ -360,7 +402,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
     if (width && width < out.width) { const s = document.createElement('canvas'); s.width = width; s.height = Math.round(out.height * width / out.width);
       s.getContext('2d').drawImage(out, 0, 0, s.width, s.height); out = s; }
     if (view !== undefined) setCamera(saved);
-    return out;
+    dirty = true; return out;
   }
 
   // a small picture of one imported file (a card in the Elements list), without touching the open model
@@ -406,9 +448,9 @@ export function createStage(el, { base = '/ws/' } = {}) {
   }
   requestAnimationFrame(tick);
 
-  return { load, goView, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
+  return { load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
     get model() { return model; }, get labelsOn() { return labelsOn; }, get lang() { return lang; },
-    set onChanged(f) { hooks.changed = f; }, set onFrameError(f) { hooks.frameError = f; },
+    set onChanged(f) { hooks.changed = f; }, set onFlown(f) { hooks.flown = f; }, set onFrameError(f) { hooks.frameError = f; },
     enableControls(on) { ctl.enabled = on; }, THREE, scene, camera: cam, controls: ctl, renderer: R };
 }
 
