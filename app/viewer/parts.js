@@ -1,18 +1,26 @@
 // Which meshes belong together as one part, for Explode, Hide and Isolate. A model is often built from loose boxes
-// (a chair is a seat, a back and four legs), so: a placed library item is one part, an imported file is one part, and
+// (a chair is a seat, a back and four legs), so: a placed library item is one part, an imported file is one part, a door or drawer is one part, and
 // meshes made by the same line of model.js (helpers it calls don't count) that touch each other are one part.
 export function findParts(THREE, root) {
-  const singles = [], whole = new Map(), box = o => new THREE.Box3().setFromObject(o); root.updateMatrixWorld(true);
+  const singles = [], whole = new Map(), doors = new Map(), box = o => new THREE.Box3().setFromObject(o); root.updateMatrixWorld(true);
   (function walk(o, src) {
     if (o.name === 'dims' || o.userData.isLabel || o.userData.underlay) return;   // a plan stays on the ground
     if (o !== root && (o.userData.item || o.userData.file)) { whole.set(o, { objects: [o], key: o.userData.item || o.userData.file }); return; }
+    if (o !== root && o.userData.move) { const k = 'move:' + o.userData.move; let p = doors.get(k); if (!p) doors.set(k, p = { objects: [], key: k }); p.objects.push(o); whole.set(o, p); return; }   // a door with its handle
     if (o.isMesh || o.isLine || o.isPoints) { singles.push({ o, src: (o.userData.src || src || '').replace(/ \(via line.*/, '') }); return; }   // what hangs on a mesh moves with it
     for (const c of o.children) walk(c, o.userData.src || src);
   })(root, '');
-  let parts = [...whole.values()];
+  let parts = [...new Set(whole.values())];
   // the model is nothing but one imported file: take that apart instead
-  if (parts.length === 1 && !singles.length && parts[0].objects[0].userData.file) { const one = parts[0], meshes = []; one.objects[0].traverse(o => { if (o.isMesh && !hasMeshAbove(o, one.objects[0])) meshes.push(o); });
-    if (meshes.length > 1) parts = meshes.map(o => ({ objects: [o], key: o.name || one.key })); }
+  if (parts.length === 1 && !singles.length && parts[0].objects[0].userData.file) {
+    const one = parts[0], top = one.objects[0], inside = [], doors = new Map();
+    (function take(o) {
+      const k = o !== top && o.userData.move;
+      if (k) { let p = doors.get(k); if (!p) { doors.set(k, p = { objects: [], key: 'move:' + k }); inside.push(p); } p.objects.push(o); }
+      else if (o.isMesh) inside.push({ objects: [o], key: o.name || one.key });
+      else o.children.forEach(take);
+    })(top);
+    if (inside.length > 1) parts = inside; }
   const bySrc = new Map(); for (const s of singles) { if (!bySrc.has(s.src)) bySrc.set(s.src, []); bySrc.get(s.src).push(s.o); }
   for (const [src, list] of bySrc) for (const objects of touching(list, box)) parts.push({ objects, key: src });
   const seen = new Map();
@@ -31,7 +39,6 @@ export function matchParts(old, next, keys) {
     if (p) out.add(p.key); }
   return out;
 }
-function hasMeshAbove(o, top) { for (let p = o.parent; p && p !== top; p = p.parent) if (p.isMesh) return true; return false; }
 
 // groups of objects whose boxes touch (a small gap is allowed)
 function touching(list, box) {

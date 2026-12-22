@@ -48,6 +48,7 @@ async function open(dir, { keepCamera = false } = {}) {
       if (saved.lang) stage.setLang(saved.lang);
       for (const [k, v] of Object.entries(saved.layers || {})) stage.setLayer(k, v);
       for (const [k, v] of Object.entries(saved.controls || {})) await stage.setControl(k, v);
+      for (const [k, v] of Object.entries(saved.moves || {})) stage.setMove(k, v, { glide: false });
       stage.setCamera(saved.cam); Object.assign(rep, stage.report());
     }
     lastGood = dir; $('#err').classList.remove('on'); $('#empty')?.remove();
@@ -198,7 +199,7 @@ addEventListener('keydown', e => { if (e.target.closest('input') || e.metaKey ||
   if (!$('#preview').classList.contains('on')) return;
   if (e.key === 'f') viewbar.fit(); if (e.key === '0') viewbar.home(); if (e.key === 'x') viewbar.toggle('section'); if (e.key === 'T') viewbar.toggle('display'); if (e.key === 'E') viewbar.toggle('explode');
   if (e.key === 'Escape' && (!menu.hidden ? (hideMenu(), true) : viewbar.close())) return;
-  if (['s', 'v', 'm', 'd', 'h', 'i', 'z', 'Escape'].includes(e.key)) markup.key(e); });
+  if (['s', 'v', 'm', 'd', 'h', 'i', 'z', 'o', 'Escape'].includes(e.key)) markup.key(e); });
 
 // ---------- select and draw: point Claude Code at things ----------
 const napkin = createNapkin({ stageEl: $('#stage'), getPath: () => current, toast });
@@ -416,7 +417,7 @@ function connect() {
     if (m.type === 'claude') showClaude({ state: m.state, model: m.model, error: m.error });
     if (m.type === 'reload-app') {   // keep what the owner was looking at across the page's own reload
       if (stage.model) { const r = stage.report(), md = stage.model;
-        sessionStorage.setItem('cam', JSON.stringify({ dir: current, cam: r.camera, controls: r.controls, lang: r.lang, layers: Object.fromEntries([...md.layers.values()].map(L => [L.key, L.visible])) })); }
+        sessionStorage.setItem('cam', JSON.stringify({ dir: current, cam: r.camera, controls: r.controls, moves: Object.fromEntries(md.moves.map(mv => [mv.key, mv.value])), lang: r.lang, layers: Object.fromEntries([...md.layers.values()].map(L => [L.key, L.visible])) })); }
       location.reload(); }
     if (m.type === 'view' && stage.model) { stage.goView(m.key || null, true); showView(m.key); }
     if (m.type === 'control' && stage.model) stage.setControl(m.key, m.value === 'true' ? true : m.value === 'false' ? false : isNaN(+m.value) ? m.value : +m.value);

@@ -1,6 +1,7 @@
 // How the model is shown, without changing the model: a section cut with filled faces and a ghost of the cut-off half,
 // see-through parts, edges, parts pulled apart (explode) or hidden. Everything is put on from outside (dress) and can be taken off again; model.js knows nothing of it.
 import { findParts, matchParts } from './parts.js';
+import { between, holdPoint, motion } from './moving.js';
 const CAP = 3, GHOST = 4;   // render layers: closed meshes that get a filled cut face; everything that shows as a ghost
 const AXES = ['x', 'y', 'z'];
 
@@ -43,18 +44,42 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
 
   // how far a part is pulled: away from the middle, and up from the bottom (never into the ground)
   const pull = p => { if (parts().length < 2) return new THREE.Vector3(); const b = getModel().box, c = p.box.getCenter(new THREE.Vector3()), m = b.getCenter(new THREE.Vector3()); return new THREE.Vector3((c.x - m.x) * apart, Math.max(0, c.y - b.min.y) * apart, (c.z - m.z) * apart); };
+  // move an object by a matrix in its parent's coordinates, and remember where the model had it
+  // turns: the matrix also turns. The model's own angles are kept as it wrote them: worked out again from the quaternion,
+  // 150 degrees about y comes back as three other angles, and a model that counts on with rotation.y goes the wrong way
+  function shift(o, t, turns) {
+    moved.push([o, o.position.clone(), turns ? o.rotation.clone() : null, o.matrixAutoUpdate ? null : o.matrix.clone()]);   // some models write the matrix themselves
+    if (o.matrixAutoUpdate) { o.position.applyMatrix4(t); if (turns) o.quaternion.premultiply(new THREE.Quaternion().setFromRotationMatrix(t)); } else { o.matrix.premultiply(t); o.matrixWorldNeedsUpdate = true; }
+  }
+  function unshift() { for (const [o, at, turn, mx] of moved.reverse()) if (mx) { o.matrix.copy(mx); o.matrixWorldNeedsUpdate = true; } else { o.position.copy(at); if (turn) o.rotation.copy(turn); } moved = []; }
+  // doors and drawers first, then the parts that are pulled apart
+  let home = false; const valueOf = mv => home ? mv.home : mv.value;   // home: as the model declares it, for a card picture
+  function shiftAll() {
+    const m = getModel(); for (const mv of m.moves) { const v = valueOf(mv); if (!v) continue; const t = motion(THREE, mv, v);
+      mv.objects.forEach((o, i) => { const c = mv.via[i]; shift(o, c ? c.clone().invert().multiply(t).multiply(c) : t, mv.kind === 'hinge'); }); }
+    if (!apart) return; m.root.updateMatrixWorld();
+    for (const p of parts()) { const v = pull(p); for (const o of p.objects) if (o.parent) { const d = v.clone().applyMatrix3(new THREE.Matrix3().setFromMatrix4(o.parent.matrixWorld.clone().invert())); shift(o, new THREE.Matrix4().makeTranslation(d.x, d.y, d.z)); } }
+  }
+  // only a door or a drawer moved: nothing else has to be put on again
+  function repose() { if (!on) return dress(); unshift(); shiftAll(); getModel().root.updateMatrixWorld(); }
+  // the size of each moving part when it is shut, in its parent's coordinates
+  function measureMoves(m) {
+    for (const mv of m.moves) { const inv = mv.objects[0].parent.matrixWorld.clone().invert(); mv.box = new THREE.Box3();
+      mv.via = mv.objects.map(o => o.parent === mv.objects[0].parent ? null : inv.clone().multiply(o.parent.matrixWorld));   // from the group of another object of this part to that of the first
+      for (const top of mv.objects) top.traverse(o => { if (!o.isMesh) return; const g = o.isInstancedMesh ? o : o.geometry; if (!g.boundingBox) g.computeBoundingBox(); mv.box.union(g.boundingBox.clone().applyMatrix4(inv.clone().multiply(o.matrixWorld))); });
+      mv.hold = holdPoint(THREE, mv, mv.box); }
+  }
+  // from the coordinates of a moving part's parent to the screen's world, with the part at a value
+  function frame3(mv, v = valueOf(mv)) { const o = mv.objects[0], p = apart ? partOf(o) : null, off = p?.objects.includes(o) ? pull(p) : new THREE.Vector3();
+    return new THREE.Matrix4().makeTranslation(off.x, off.y, off.z).multiply(o.parent.matrixWorld).multiply(motion(THREE, mv, v)); }
+  // where an object is in the model as it was made: every door shut, no part pulled away
+  function restMatrix(o) { const mx = new THREE.Matrix4(); for (let p = o; p; p = p.parent) { const w = moved.find(x => x[0] === p); mx.premultiply(!w ? p.matrix : w[3] || new THREE.Matrix4().compose(w[1], w[2] ? new THREE.Quaternion().setFromEuler(w[2]) : p.quaternion, p.scale)); } return mx; }
   function arrange() {
     if (only && !parts().some(p => p.key === only)) only = null;   // the part is gone after a rebuild
-    if (!apart && !hidden.size && !only) return;
+    shiftAll(); if (!apart && !hidden.size && !only) return getModel().root.updateMatrixWorld(true);
     if (apart) for (const g of getModel().layers.get('dims')?.groups || []) if (g.visible) { gone.push(g); g.visible = false; }   // dimensions belong to the assembled model
     for (const p of parts()) {
-      const off = hidden.has(p.key) || (only && p.key !== only), v = pull(p);
-      for (const o of p.objects) {
-        if (off && o.visible) { gone.push(o); o.visible = false; }
-        if (apart && o.parent) { const d = v.clone().applyMatrix3(new THREE.Matrix3().setFromMatrix4(o.parent.matrixWorld.clone().invert()));
-          moved.push([o, o.position.clone(), o.matrixAutoUpdate ? null : o.matrix.clone()]);   // some models write the matrix themselves
-          if (o.matrixAutoUpdate) o.position.add(d); else { for (let i = 0; i < 3; i++) o.matrix.elements[12 + i] += d.getComponent(i); o.matrixWorldNeedsUpdate = true; } }
-      }
+      if (hidden.has(p.key) || (only && p.key !== only)) for (const o of p.objects) if (o.visible) { gone.push(o); o.visible = false; }
     }
     getModel().root.updateMatrixWorld(true);
   }
@@ -65,10 +90,11 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
     const now = findParts(THREE, (next || m).root); found.set(next || m, now); const [h, o, kh, ko] = sets.map(s => s?.size ? matchParts(old, now, s) : new Set());
     hidden = h; only = [...o][0] || null; if (kept) { kept.hidden = kh; kept.only = [...ko][0] || null; }
   }
+  function partOf(o) { for (; o; o = o.parent) { const p = parts().find(p => p.objects.includes(o)); if (p) return p; } return null; }
   // the size of what is on screen: an exploded model is bigger
   function box() { const b = getModel().box.clone(); if (!apart) return b; for (const p of parts()) b.union(p.box.clone().translate(pull(p))); return b; }
   function strip() { on = false;
-    for (const [o, was, mx] of moved) if (mx) { o.matrix.copy(mx); o.matrixWorldNeedsUpdate = true; } else o.position.copy(was); moved = [];
+    unshift();
     for (const o of gone) o.visible = true; gone = [];
     for (const [m, was, set] of worn) { for (const k in set) if (m[k] === set[k]) m[k] = was[k]; m.needsUpdate = true; } worn = [];   // what the model itself changed meanwhile stays
     for (const f of fills) f.removeFromParent(); fills = [];
@@ -78,7 +104,7 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   // put the cut, the see-through look and the edges on the open model; again after a rebuild or a control changed it
   function dress() {
     strip(); const m = getModel(); if (!m) return;
-    on = true; m.root.updateMatrixWorld(true); arrange();
+    on = true; m.root.updateMatrixWorld(true); if (m.moves.length) { parts(); measureMoves(m); } arrange();   // sizes are taken while everything is shut
     R.localClippingEnabled = !!(m.clipping || cut); frame.visible = !!cut;
     ink.clippingPlanes = cut ? [plane] : null; if (cut) place(m);
     const seen = new Set(), meshes = [];
@@ -147,11 +173,15 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   }
   const range = axis => { const b = getModel() && box(); return b ? [b.min[axis], b.max[axis]] : [0, 1]; }, long = m => m.box.getSize(new THREE.Vector3()).length();
   return {
-    dress, strip, after, range, box, capHit, plane, renew,
+    dress, strip, after, range, box, capHit, plane, renew, repose, frame: frame3, partOf,
+    opened: mv => valueOf(mv) > mv.max / 2,
+    // the model with its doors as they stand now, for the camera
+    reach() { const b = box(); for (const mv of getModel().moves) if (mv.value) b.union(mv.box.clone().applyMatrix4(frame3(mv))); return b; },
+    rest(o) { return moved.length ? restMatrix(o) : null; },   // null: nothing was moved, everything is where the model has it
     // for layers that are switched while something is taken off the screen
     around(fn) { if (!on || !(apart || gone.length)) return fn(); strip(); try { fn(); } finally { dress(); } },
-    get pose() { return { cut: cut && { ...cut }, apart, hidden: new Set(hidden), only }; }, get kept() { return kept; }, keep(on) { kept = on ? this.pose : null; },
-    setPose(p) { apart = p.apart; hidden = new Set(p.hidden); only = p.only; cut = p.cut && { ...p.cut }; dress(); }, get single() { return parts().length < 2; },
+    get pose() { return { cut: cut && { ...cut }, apart, hidden: new Set(hidden), only, moves: new Map(getModel()?.moves.map(mv => [mv.key, mv.value])) }; }, get kept() { return kept; }, keep(on) { kept = on ? this.pose : null; },
+    setPose(p) { apart = p.apart; hidden = new Set(p.hidden); only = p.only; cut = p.cut && { ...p.cut }; for (const mv of getModel().moves) if (p.moves.has(mv.key)) mv.value = between(mv, p.moves.get(mv.key)); dress(); }, get single() { return parts().length < 2; },
     get cut() { return cut && { ...cut }; }, get see() { return see; }, get edges() { return edges; },
     // null: no cut. Missing values keep what they were; the cut stays inside the model, a little off its ends (on the ground it would flicker)
     setCut(c) {
@@ -162,11 +192,10 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
       dress();
     },
     // run something (a card picture) with the model as its model.js made it
-    bare(fn) { if (!(cut || see || edges || apart || hidden.size || only)) return fn(); const was = [cut, see, edges, apart, hidden, only];
-      [cut, see, edges, apart, hidden, only] = [null, false, false, 0, new Set(), null]; dress(); try { return fn(); } finally { [cut, see, edges, apart, hidden, only] = was; dress(); } },
+    bare(fn) { if (!(cut || see || edges || apart || hidden.size || only || getModel().moves.some(mv => mv.value !== mv.home))) return fn(); const was = [cut, see, edges, apart, hidden, only];
+      [cut, see, edges, apart, hidden, only] = [null, false, false, 0, new Set(), null]; home = true; dress(); try { return fn(); } finally { home = false; [cut, see, edges, apart, hidden, only] = was; dress(); } },
     get apart() { return apart; }, get hiding() { return hidden.size > 0 || !!only; }, get only() { return only; },
     setApart(a) { if (!apart && a) renew(); apart = Math.min(1, Math.max(0, a)); if (cut) this.setCut({}); dress(); },
-    partOf(o) { for (; o; o = o.parent) { const p = parts().find(p => p.objects.includes(o)); if (p) return p; } return null; },
     pulled(p) { return p && apart ? pull(p) : new THREE.Vector3(); },
     hide(keys) { keys.forEach(k => hidden.add(k)); dress(); }, isolate(key) { only = key; dress(); }, showAll() { hidden = new Set(); only = null; dress(); },
     setSee(on) { see = on; dress(); }, setEdges(on) { edges = on; dress(); },

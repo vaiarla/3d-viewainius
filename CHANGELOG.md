@@ -3,6 +3,14 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.21 — 2026-12-22
+- **Doors, lids and drawers open.** A small round symbol shows which parts can move: click it to open or close the part.
+- Select such a part and drag its round handle, or press **O**. A double-click works too. You see the angle, or the millimetres.
+- **Reset** puts them back. **Display** has a switch, Moving parts, that hides the symbols.
+- Claude has to say in the model what opens. For a model you already have, ask for it: "make the doors open".
+- Claude is told how far a selected part is open. Sizes and measurements are those of the shut model.
+- The sample apartment has doors, a fridge and drawers that open (in new workspaces).
+
 ## 0.2.20 — 2026-12-22
 - The bottom bar keeps its size. The buttons of Draw, Select and Measure open at the button you clicked.
 - The number on **Go to Claude** is how many marks Claude gets with your next message.

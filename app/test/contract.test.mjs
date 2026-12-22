@@ -29,7 +29,7 @@ test('model.d.ts lists every kit helper', () => {
   assert.deepEqual(missing, []);
 });
 test('SKILL.md mentions every kit helper and the main ctx functions', () => {
-  const main = ['layer', 'label', 'dim', 'view', 'info', 'place', 'loadGLB', 'underlay', 'onFrame', 'toggle', 'choice', 'slider', 'clipping'];
+  const main = ['layer', 'label', 'dim', 'view', 'info', 'place', 'loadGLB', 'underlay', 'hinge', 'slide', 'onFrame', 'toggle', 'choice', 'slider', 'clipping'];
   assert.deepEqual([...kitNames, ...main].filter(n => !new RegExp(`\\b${n}\\b`).test(skill)), []);
 });
 test('the layer group option is in the code, the types and the skill', () => {
