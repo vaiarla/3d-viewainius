@@ -19,6 +19,6 @@ test('the Move tool lends the left button to moving, in every set', () => {
   for (const k of Object.keys(PRESETS)) assert.equal(actionFor(k, press(0), true), 'pan');
 });
 test('a wheel step and two fingers on a trackpad are told apart', () => {
-  for (const e of [{ deltaMode: 1, deltaX: 0, deltaY: 3 }, { deltaMode: 0, deltaX: 0, deltaY: 120, wheelDeltaY: -120 }, { deltaMode: 0, deltaX: 0, deltaY: 4.000244140625, wheelDeltaY: -12 }, { deltaMode: 0, deltaX: 100, deltaY: 0 }]) assert.ok(isWheel(e));
-  for (const e of [{ deltaMode: 0, deltaX: 1, deltaY: 7, wheelDeltaY: -21 }, { deltaMode: 0, deltaX: 0, deltaY: 1, wheelDeltaY: -3 }]) assert.ok(!isWheel(e));
+  for (const e of [{ deltaMode: 1, deltaX: 0, deltaY: 3 }, { deltaMode: 0, deltaX: 0, deltaY: 120, wheelDeltaY: -120 }, { deltaMode: 0, deltaX: 0, deltaY: 4.000244140625, wheelDeltaY: -12 }, { deltaMode: 0, deltaX: 100, deltaY: 0 }, { deltaMode: 0, deltaX: 0, deltaY: 12.000732421875, wheelDeltaY: -36 }, { deltaMode: 0, deltaX: 0, deltaY: 20.001220703125, wheelDeltaY: -60 }]) assert.ok(isWheel(e));
+  for (const e of [{ deltaMode: 0, deltaX: 1, deltaY: 7, wheelDeltaY: -21 }, { deltaMode: 0, deltaX: 0, deltaY: 1, wheelDeltaY: -3 }, { deltaMode: 0, deltaX: 0, deltaY: 4, wheelDeltaY: -12 }, { deltaMode: 0, deltaX: 0, deltaY: 12, wheelDeltaY: -36 }]) assert.ok(!isWheel(e));
 });

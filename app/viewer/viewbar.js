@@ -29,14 +29,15 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
       ${naming ? `<input class="ren" maxlength="60" value="View ${saved.length + 1}">` : '<button class="vrow" data-a="save">+ Save this view</button>'}`;
     const inp = panel.querySelector('input'); if (!inp) return;
     inp.focus(); inp.select();
-    const done = ok => { if (!naming) return; naming = false; if (ok && inp.value.trim()) { active = 's' + saved.length; store([...saved, { name: inp.value.trim(), ...stage.getCamera() }]); } draw(); };
+    const done = ok => { if (!naming) return; naming = false; if (ok && inp.value.trim()) store({ add: { name: inp.value.trim(), ...stage.getCamera() } }); draw(); };
     inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
-    inp.onblur = () => done(false);
+    inp.onblur = () => done(true);   // as when a card is renamed: only Escape cancels
   }
-  async function store(next) {
-    const before = saved, at = dir; saved = next;
-    const r = await fetch(`/api/views?path=${encodeURIComponent(at)}`, { method: 'POST', body: JSON.stringify(next) }).then(r => r.json()).catch(e => ({ error: e.message }));
-    if (r.error) { toast(`The view was not saved: ${r.error}`); if (dir === at) { saved = before; draw(); } }
+  // the server adds or removes one view and answers with the list: another window may have saved views too
+  async function store(change) {
+    const at = dir, r = await fetch(`/api/views?path=${encodeURIComponent(at)}`, { method: 'POST', body: JSON.stringify(change) }).then(r => r.json()).catch(e => ({ error: e.message }));
+    if (r.error) return toast(`Saved views: ${r.error}`, 6000);
+    if (dir === at) { saved = r; active = change.add ? 's' + (r.length - 1) : null; if (!naming) draw(); }
   }
   function mark(key) { active = key; if (!naming) draw(); }
   bar.onclick = e => { if (e.target.closest('[data-p]')) { open = !open; naming = false; draw(); } };
@@ -46,7 +47,7 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     if (d.a === 'save') { naming = true; draw(); }
     if ('v' in d) onView(d.v);
     if ('s' in d) { const v = saved[+d.s]; stage.fly(v.pos, v.target); mark('s' + d.s); }
-    if ('x' in d) { active = null; store(saved.filter((_, i) => i !== +d.x)); draw(); } };
+    if ('x' in d) store({ remove: saved[+d.x] }); };
   function home() { if (stage.model) onView(views[0]?.key ?? ''); }
   function fit() { stage.lookFrom(); mark(null); }
 
@@ -68,10 +69,12 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     async build(path, key) {
       if (path !== dir) { dir = path; saved = []; naming = false; }
       views = stage.model.views; if (key !== undefined) active = key; if (!naming) draw();
-      const n = ++asked, list = await fetch(`/api/views?path=${encodeURIComponent(path)}`).then(r => r.json()).catch(() => []);
-      if (n === asked && path === getPath() && Array.isArray(list)) { saved = list; if (!naming) draw(); }
+      const n = ++asked, list = await fetch(`/api/views?path=${encodeURIComponent(path)}`).then(r => r.json()).catch(e => ({ error: e.message }));
+      if (n !== asked || path !== getPath()) return; if (list.error) return toast(`Saved views: ${list.error}`, 6000);
+      saved = list; if (!naming) draw();
     },
     moved(from, to) { if (dir === from) dir = to; },
+    redraw() { if (!naming) draw(); },
     show: mark,   // the app or Claude switched to one of the model's views
     close() { if (!settings.hidden) { settings.hidden = true; return true; } if (open) { open = false; draw(); return true; } return false; },
   };

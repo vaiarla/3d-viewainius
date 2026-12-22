@@ -15,9 +15,9 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
 
   function draw() {
     const k = devicePixelRatio || 1; g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
-    if (hidden) return;
+    const show = hidden ? [drawing] : [...shapes, drawing];   // hidden: only what is being drawn now
     g.strokeStyle = RED; g.fillStyle = RED; g.lineWidth = 4; g.lineCap = g.lineJoin = 'round';
-    for (const s of [...shapes, drawing].filter(Boolean)) {
+    for (const s of show.filter(Boolean)) {
       if (s.type === 'pen') { g.beginPath(); s.pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }
       if (s.type === 'circle') { const [a, b] = s.pts; g.beginPath(); g.ellipse((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.abs(b[0] - a[0]) / 2 + 1, Math.abs(b[1] - a[1]) / 2 + 1, 0, 0, Math.PI * 2); g.stroke(); }
       if (s.type === 'arrow') { const [a, b] = s.pts, ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
@@ -62,9 +62,11 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
     cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (mode !== 'measure' || ends.length === 2) return; const p = stage.snapPoint(clientX, clientY);
       stage.showMeasure(p ? [...ends, p] : ends, p && ends.length ? metres(Math.hypot(...p.map((v, i) => v - ends[0][i]))) : ''); }); });
   // drawings belong to the camera they were drawn from: hide them when the view moves, offer to go back
-  stage.controls.addEventListener('controlstart', () => { if (shapes.length && mode !== 'draw') { hidden = true; draw(); render(); } });
+  const moved = () => { if (!shapes.length || hidden) return; hidden = true; if (mode === 'draw') setMode('draw'); draw(); render(); };
+  for (const type of ['controlstart', 'control']) stage.controls.addEventListener(type, moved);   // a drag, and the wheel or two fingers
+  stage.onFlown = moved;   // Fit, Zoom to box, the view cube, a view
 
-  function setMode(m) { if (mode === 'measure') unmeasure(); mode = mode === m ? null : m; const flat = mode === 'draw' || mode === 'box';   // flat: the drag is for the sheet, not for the camera
+  function setMode(m) { drawing = null; if (mode === 'measure') unmeasure(); mode = mode === m ? null : m; const flat = mode === 'draw' || mode === 'box';   // flat: the drag is for the sheet, not for the camera
     cv.style.pointerEvents = flat ? 'auto' : 'none'; stage.enableControls(!flat); stage.nav.moving = mode === 'move';
     if (mode === 'select' || mode === 'move') pointer = mode;
     stageEl.style.cursor = mode === 'move' ? 'grab' : mode && mode !== 'draw' ? 'crosshair' : ''; if (mode === 'draw' && hidden && cam) restore(); render(); }
@@ -123,7 +125,7 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
   function showMenu(b) {
     if (!menu.hidden) { menu.hidden = true; return; }
     menu.innerHTML = '<button data-m="select">Select<small>S</small></button><button data-m="move">Move</button><button data-m="box">Zoom to box</button><hr><button data-m="settings">Settings…</button>';
-    menu.hidden = false; const r = b.getBoundingClientRect(); menu.style.left = r.left + 'px'; menu.style.top = r.top - menu.offsetHeight - 10 + 'px';
+    menu.hidden = false; const r = b.getBoundingClientRect(); menu.style.left = r.left + 'px'; const above = r.top - menu.offsetHeight - 10; menu.style.top = (above > 0 ? above : r.bottom + 10) + 'px';
     menu.onclick = e => { const m = e.target.closest('button')?.dataset.m; if (!m) return; e.stopPropagation(); menu.hidden = true;
       if (m === 'settings') onSettings(); else if (mode !== m) setMode(m); };
   }

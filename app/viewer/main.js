@@ -146,7 +146,7 @@ function buildControls() {
     if ('all' in b.dataset || 'none' in b.dataset) b.closest('.gh').nextElementSibling.querySelectorAll('[data-l]').forEach(x => {
       if (x.dataset.l === '__labels') stage.setLabels('all' in b.dataset); else stage.setLayer(x.dataset.l, 'all' in b.dataset); });
     if ('c' in b.dataset) { const c = m.controls.find(c => c.key === b.dataset.c); stage.setControl(c.key, c.type === 'toggle' ? !c.value : b.dataset.val); }
-    if ('lang' in b.dataset) { stage.setLang(b.dataset.lang); buildControls(); buildInfo(current); return; }
+    if ('lang' in b.dataset) { stage.setLang(b.dataset.lang); viewbar.redraw(); buildControls(); buildInfo(current); return; }
     syncControls();
   };
   el.oninput = e => { const i = e.target; if (!i.dataset.c) return; const c = stage.model.controls.find(c => c.key === i.dataset.c);
