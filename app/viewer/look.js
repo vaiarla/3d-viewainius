@@ -1,5 +1,6 @@
 // How the model is shown, without changing the model: a section cut with filled faces and a ghost of the cut-off half,
-// see-through parts, edges. Everything is put on from outside (dress) and can be taken off again; model.js knows nothing of it.
+// see-through parts, edges, parts pulled apart (explode) or hidden. Everything is put on from outside (dress) and can be taken off again; model.js knows nothing of it.
+import { findParts, matchParts } from './parts.js';
 const CAP = 3, GHOST = 4;   // render layers: closed meshes that get a filled cut face; everything that shows as a ghost
 const AXES = ['x', 'y', 'z'];
 
@@ -23,6 +24,10 @@ export function closedBodies(geometry, max = 250000) {
 
 export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   const plane = new THREE.Plane(), other = new THREE.Plane(), closed = new WeakMap(), tools = new THREE.Group(); scene.add(tools);
+  let on = false;   // between dress() and strip()
+  let kept = null;   // how the model was shown when the user drew on it
+  let apart = 0, hidden = new Set(), only = null, moved = [], gone = [];   // apart: 0 to 1; hidden, only: keys of parts
+  const found = new WeakMap(), parts = () => { const m = getModel(); if (!m) return []; if (!found.has(m)) found.set(m, findParts(THREE, m.root)); return found.get(m); };
   let cut = null, see = false, edges = false, worn = [], lines = [], fills = []; const outlines = new WeakMap();   // worn: [material, what it was, what we made it]; fills: the closed bodies of meshes that also hold open ones
   const basic = o => new THREE.MeshBasicMaterial({ fog: false, ...o });
   const count = (side, op) => basic({ side, colorWrite: false, depthWrite: false, depthTest: false, clippingPlanes: [plane], stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op });
@@ -36,7 +41,35 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   const capScene = new THREE.Scene(); capScene.add(cap);
   const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)), new THREE.LineBasicMaterial({ color: '#2A5FFF' })); frame.visible = false; tools.add(frame);
 
-  function strip() {
+  // how far a part is pulled: away from the middle, and up from the bottom (never into the ground)
+  const pull = p => { if (parts().length < 2) return new THREE.Vector3(); const b = getModel().box, c = p.box.getCenter(new THREE.Vector3()), m = b.getCenter(new THREE.Vector3()); return new THREE.Vector3((c.x - m.x) * apart, Math.max(0, c.y - b.min.y) * apart, (c.z - m.z) * apart); };
+  function arrange() {
+    if (only && !parts().some(p => p.key === only)) only = null;   // the part is gone after a rebuild
+    if (!apart && !hidden.size && !only) return;
+    if (apart) for (const g of getModel().layers.get('dims')?.groups || []) if (g.visible) { gone.push(g); g.visible = false; }   // dimensions belong to the assembled model
+    for (const p of parts()) {
+      const off = hidden.has(p.key) || (only && p.key !== only), v = pull(p);
+      for (const o of p.objects) {
+        if (off && o.visible) { gone.push(o); o.visible = false; }
+        if (apart && o.parent) { const d = v.clone().applyMatrix3(new THREE.Matrix3().setFromMatrix4(o.parent.matrixWorld.clone().invert()));
+          moved.push([o, o.position.clone(), o.matrixAutoUpdate ? null : o.matrix.clone()]);   // some models write the matrix themselves
+          if (o.matrixAutoUpdate) o.position.add(d); else { for (let i = 0; i < 3; i++) o.matrix.elements[12 + i] += d.getComponent(i); o.matrixWorldNeedsUpdate = true; } }
+      }
+    }
+    getModel().root.updateMatrixWorld(true);
+  }
+  // the parts are other ones now (the model's own code ran, or next: the model was built again): keep the same ones hidden
+  function renew(next) {
+    const m = getModel(); if (!m) return; const sets = [hidden, only ? new Set([only]) : null, kept?.hidden, kept?.only ? new Set([kept.only]) : null];
+    const old = sets.some(s => s?.size) ? parts() : null; if (!next) { strip(); m.root.updateMatrixWorld(true); found.delete(m); } if (!old) return;
+    const now = findParts(THREE, (next || m).root); found.set(next || m, now); const [h, o, kh, ko] = sets.map(s => s?.size ? matchParts(old, now, s) : new Set());
+    hidden = h; only = [...o][0] || null; if (kept) { kept.hidden = kh; kept.only = [...ko][0] || null; }
+  }
+  // the size of what is on screen: an exploded model is bigger
+  function box() { const b = getModel().box.clone(); if (!apart) return b; for (const p of parts()) b.union(p.box.clone().translate(pull(p))); return b; }
+  function strip() { on = false;
+    for (const [o, was, mx] of moved) if (mx) { o.matrix.copy(mx); o.matrixWorldNeedsUpdate = true; } else o.position.copy(was); moved = [];
+    for (const o of gone) o.visible = true; gone = [];
     for (const [m, was, set] of worn) { for (const k in set) if (m[k] === set[k]) m[k] = was[k]; m.needsUpdate = true; } worn = [];   // what the model itself changed meanwhile stays
     for (const f of fills) f.removeFromParent(); fills = [];
     for (const l of lines) { l.removeFromParent(); l.geometry.dispose(); } lines = [];
@@ -45,6 +78,7 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   // put the cut, the see-through look and the edges on the open model; again after a rebuild or a control changed it
   function dress() {
     strip(); const m = getModel(); if (!m) return;
+    on = true; m.root.updateMatrixWorld(true); arrange();
     R.localClippingEnabled = !!(m.clipping || cut); frame.visible = !!cut;
     ink.clippingPlanes = cut ? [plane] : null; if (cut) place(m);
     const seen = new Set(), meshes = [];
@@ -80,7 +114,7 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
     // a hair past the position: models often have parts that end exactly on a round number, and a cut on their faces would flicker
     const hair = long(m) * 1e-4, at = cut.at + (cut.flip ? -hair : hair);
     const n = new THREE.Vector3(); n[cut.axis] = cut.flip ? 1 : -1; plane.set(n, cut.flip ? -at : at); other.copy(plane).negate();
-    const c = m.box.getCenter(new THREE.Vector3()), s = m.box.getSize(new THREE.Vector3()); c[cut.axis] = at;
+    const bx = box(), c = bx.getCenter(new THREE.Vector3()), s = bx.getSize(new THREE.Vector3()); c[cut.axis] = at;
     const [w, h] = { x: [s.z, s.y], y: [s.x, s.z], z: [s.x, s.y] }[cut.axis], big = Math.max(s.x, s.y, s.z);
     for (const o of [cap, frame]) { o.position.copy(c); o.rotation.set(cut.axis === 'y' ? -Math.PI / 2 : 0, cut.axis === 'x' ? Math.PI / 2 : 0, 0); }
     cap.scale.set(big * 6, big * 6, 1); frame.scale.set(w * 1.08, h * 1.08, 1); hatch.repeat.set(270, 270);   // the cap is large: a control may lift a part out of the model's box
@@ -102,7 +136,7 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   const inside = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), probe = new THREE.Raycaster(), bx = new THREE.Box3();
   function capHit(ray) {
     if (!cut || ray.direction.dot(plane.normal) <= 0) return null; const q = ray.intersectPlane(plane, new THREE.Vector3()); if (!q) return null;
-    probe.set(q, ray.direction); const filled = []; getModel().root.traverseVisible(o => { if (o.isMesh && (o.layers.mask & (1 << CAP)) && !fills.includes(o)) filled.push(o); }); for (const f of fills) filled.push(f.parent);
+    probe.set(q, ray.direction); const filled = []; getModel().root.traverseVisible(o => { if (o.isMesh && (o.layers.mask & (1 << CAP)) && !fills.includes(o)) filled.push(o); }); for (const f of fills) { let on = true; for (let p = f.parent; p; p = p.parent) on &&= p.visible; if (on) filled.push(f.parent); }
     for (const o of filled) {
       if (!bx.setFromObject(o).containsPoint(q)) continue;
       const was = o.material, hits = []; o.material = inside; try { o.raycast(probe, hits); } finally { o.material = was; }
@@ -111,9 +145,13 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
     }
     return null;
   }
-  const range = axis => { const b = getModel()?.box; return b ? [b.min[axis], b.max[axis]] : [0, 1]; }, long = m => m.box.getSize(new THREE.Vector3()).length();
+  const range = axis => { const b = getModel() && box(); return b ? [b.min[axis], b.max[axis]] : [0, 1]; }, long = m => m.box.getSize(new THREE.Vector3()).length();
   return {
-    dress, strip, after, range, capHit, plane,
+    dress, strip, after, range, box, capHit, plane, renew,
+    // for layers that are switched while something is taken off the screen
+    around(fn) { if (!on || !(apart || gone.length)) return fn(); strip(); try { fn(); } finally { dress(); } },
+    get pose() { return { cut: cut && { ...cut }, apart, hidden: new Set(hidden), only }; }, get kept() { return kept; }, keep(on) { kept = on ? this.pose : null; },
+    setPose(p) { apart = p.apart; hidden = new Set(p.hidden); only = p.only; cut = p.cut && { ...p.cut }; dress(); }, get single() { return parts().length < 2; },
     get cut() { return cut && { ...cut }; }, get see() { return see; }, get edges() { return edges; },
     // null: no cut. Missing values keep what they were; the cut stays inside the model, a little off its ends (on the ground it would flicker)
     setCut(c) {
@@ -124,7 +162,13 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
       dress();
     },
     // run something (a card picture) with the model as its model.js made it
-    bare(fn) { if (!(cut || see || edges)) return fn(); const was = [cut, see, edges]; [cut, see, edges] = [null, false, false]; dress(); try { return fn(); } finally { [cut, see, edges] = was; dress(); } },
+    bare(fn) { if (!(cut || see || edges || apart || hidden.size || only)) return fn(); const was = [cut, see, edges, apart, hidden, only];
+      [cut, see, edges, apart, hidden, only] = [null, false, false, 0, new Set(), null]; dress(); try { return fn(); } finally { [cut, see, edges, apart, hidden, only] = was; dress(); } },
+    get apart() { return apart; }, get hiding() { return hidden.size > 0 || !!only; }, get only() { return only; },
+    setApart(a) { if (!apart && a) renew(); apart = Math.min(1, Math.max(0, a)); if (cut) this.setCut({}); dress(); },
+    partOf(o) { for (; o; o = o.parent) { const p = parts().find(p => p.objects.includes(o)); if (p) return p; } return null; },
+    pulled(p) { return p && apart ? pull(p) : new THREE.Vector3(); },
+    hide(keys) { keys.forEach(k => hidden.add(k)); dress(); }, isolate(key) { only = key; dress(); }, showAll() { hidden = new Set(); only = null; dress(); },
     setSee(on) { see = on; dress(); }, setEdges(on) { edges = on; dress(); },
   };
 }

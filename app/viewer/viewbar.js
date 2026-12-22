@@ -1,5 +1,5 @@
 // The bar at the top right and its panels. Views: Home, Fit, a cube to look from a side, the model's own views and views
-// the user saved (views.json in the model's folder). Section: a cut through the model. Display: see-through, edges, grid.
+// the user saved (views.json in the model's folder). Explode: parts pulled apart. Section: a cut through the model. Display: see-through, edges, grid.
 // Reset takes all of it back. Also the Settings dialog with the camera controls.
 import { PRESETS } from './navigation.js';
 
@@ -19,9 +19,9 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
 
   // ---------- the panel ----------
   function draw() {
-    drawBar(); panel.hidden = !open; cube.hidden = !stage.model || !(open === 'views' || kept()); turn();
+    drawBar(); panel.hidden = !open; panel.classList.toggle('long', open === 'views'); cube.hidden = !stage.model || !(open === 'views' || kept()); turn();
     if (!open) return;
-    if (open !== 'views') return open === 'section' ? drawSection() : drawDisplay();
+    if (open !== 'views') return open === 'section' ? drawSection() : open === 'explode' ? drawExplode() : drawDisplay();
     const row = (attr, name, on, x = '') => `<div class="vr"><button class="vrow" ${attr} aria-pressed="${on}">${esc(name)}</button>${x}</div>`;
     panel.innerHTML = `<div class="vr"><button class="vrow" data-a="home">Home<kbd>0</kbd></button></div><div class="vr"><button class="vrow" data-a="fit">Fit<kbd>F</kbd></button></div>
       <button class="cbx" data-a="keep" aria-pressed="${kept()}"><i></i>Keep cube on screen</button>
@@ -37,10 +37,10 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
   // which buttons have something switched on; Reset shows only when there is something to take back
   function drawBar() {
     const k = stage.look, shown = !!(k.see || k.edges || !stage.gridOn);
-    if (!bar.children.length) bar.innerHTML = '<button class="chip" data-reset title="Take the cut and the display settings back">Reset</button>' +
-      [['views', 'Views', 'Views, view cube, saved views'], ['section', 'Section', 'Cut through the model (X)'], ['display', 'Display', 'See-through, edges, grid (Shift + T)']].map(([p, n, t]) => `<button class="chip" data-p="${p}" title="${t}">${n}</button>`).join('');
-    const on = { section: !!k.cut, display: shown };   // the buttons stay the same elements: one may be pressed right now
-    for (const b of bar.children) { const p = b.dataset.p; if (!p) b.hidden = !(k.cut || shown); else { b.classList.toggle('set', !!on[p]); b.setAttribute('aria-pressed', open === p); } }
+    if (!bar.children.length) bar.innerHTML = '<button class="chip" data-reset title="Everything back: parts, cut, display">Reset</button>' +
+      [['views', 'Views', 'Views, view cube, saved views'], ['explode', 'Explode', 'Pull the parts apart (Shift + E)'], ['section', 'Section', 'Cut through the model (X)'], ['display', 'Display', 'See-through, edges, grid (Shift + T)']].map(([p, n, t]) => `<button class="chip" data-p="${p}" title="${t}">${n}</button>`).join('');
+    const on = { explode: !!k.apart, section: !!k.cut, display: shown };   // the buttons stay the same elements: one may be pressed right now
+    for (const b of bar.children) { const p = b.dataset.p; if (!p) b.hidden = !(k.cut || k.apart || k.hiding || shown); else { b.classList.toggle('set', !!on[p]); b.setAttribute('aria-pressed', open === p); } }
   }
   // ---------- section: the position counts from the model's left, bottom or back edge ----------
   const unit = () => { const [a, b] = stage.look.range(stage.look.cut.axis); return b - a >= 1 ? ['m', 1, 3] : ['mm', 1000, 1]; };
@@ -54,6 +54,11 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     num.onchange = () => { if (num.value !== '' && Number.isFinite(+num.value)) go(+num.value / unit()[1]); num.blur(); sync(); }; num.onkeydown = e => { if (e.key === 'Enter') num.blur(); if (e.key === 'Escape') { num.value = ''; num.blur(); } e.stopPropagation(); };
     bar.oninput = () => { const [a, b] = stage.look.range(stage.look.cut.axis); go((b - a) * bar.value / 1000); };
     sync();
+  }
+  function drawExplode() {
+    panel.innerHTML = `<div class="r"><span>Amount</span><output></output></div><div class="track"><input type="range" min="0" max="100"></div>`;
+    const bar = panel.querySelector('input'), show = () => { const v = Math.round(stage.look.apart * 100); panel.querySelector('output').textContent = v + ' %'; bar.value = v; bar.parentElement.style.setProperty('--lo', v + '%'); bar.parentElement.style.setProperty('--hi', '100%'); };
+    bar.oninput = () => { stage.setApart(bar.value / 100); show(); }; show();
   }
   function drawDisplay() {
     const box = (a, n, on) => `<button class="cbx" data-a="${a}" aria-pressed="${on}"><i></i>${n}</button>`;
@@ -70,9 +75,10 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
   function toggle(p) {
     if (!stage.model) return; naming = false;
     if (p === 'section' && open !== p && !stage.look.cut) stage.setCut({});   // before the panel opens: it shows the cut
+    if (p === 'explode' && open !== p && !stage.look.apart) { if (stage.look.single) toast('This model is one part: there is nothing to pull apart', 3500); stage.setApart(0.5); }
     open = open === p ? null : p; draw();
   }
-  function reset() { stage.setCut(null); stage.setSee(false); stage.setEdges(false); stage.setGrid(true); draw(); }
+  function reset() { stage.setCut(null); stage.setApart(0); stage.setShown('all'); stage.setSee(false); stage.setEdges(false); stage.setGrid(true); draw(); }
   // the server adds or removes one view and answers with the list: another window may have saved views too
   async function store(change) {
     const at = dir, r = await fetch(`/api/views?path=${encodeURIComponent(at)}`, { method: 'POST', body: JSON.stringify(change) }).then(r => r.json()).catch(e => ({ error: e.message }));
@@ -114,7 +120,7 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     showSettings() { drawSettings(); settings.hidden = false; },
     // a model was opened or rebuilt
     async build(path, key) {
-      if (path !== dir) { dir = path; saved = []; naming = false; }
+      if (path !== dir) { dir = path; saved = []; naming = false; if (open === 'explode' || open === 'section') open = null; }
       views = stage.model.views; if (key !== undefined) active = key; if (!naming) draw();
       const n = ++asked, list = await fetch(`/api/views?path=${encodeURIComponent(path)}`).then(r => r.json()).catch(e => ({ error: e.message }));
       if (n !== asked || path !== getPath()) return; if (list.error) return toast(`Saved views: ${list.error}`, 6000);

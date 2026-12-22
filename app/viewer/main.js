@@ -193,17 +193,16 @@ async function buildInfo(dir) {
 addEventListener('keydown', e => { if (e.target.closest('input') || e.metaKey || e.ctrlKey || e.altKey) return;   // Cmd+M and the like belong to the Mac
   if (napkin.isOpen()) { if (e.key === 'n' || e.key === 'Escape') napkin.toggle(); return; }   // the sheet covers the model: its keys only
   if (e.key === 'n') napkin.toggle();
-  if (e.key === 'i') $('#info [data-collapse]')?.click();
   if (!$('#preview').classList.contains('on')) return;
-  if (e.key === 'f') viewbar.fit(); if (e.key === '0') viewbar.home(); if (e.key === 'x') viewbar.toggle('section'); if (e.key === 'T') viewbar.toggle('display');
+  if (e.key === 'f') viewbar.fit(); if (e.key === '0') viewbar.home(); if (e.key === 'x') viewbar.toggle('section'); if (e.key === 'T') viewbar.toggle('display'); if (e.key === 'E') viewbar.toggle('explode');
   if (e.key === 'Escape' && (!menu.hidden ? (hideMenu(), true) : viewbar.close())) return;
-  if (['s', 'v', 'm', 'd', 'Escape'].includes(e.key)) markup.key(e); });
+  if (['s', 'v', 'm', 'd', 'h', 'i', 'z', 'Escape'].includes(e.key)) markup.key(e); });
 
 // ---------- select and draw: point Claude Code at things ----------
 const napkin = createNapkin({ stageEl: $('#stage'), getPath: () => current, toast });
 const viewbar = createViewbar({ stage, bar: $('#viewbar'), panel: $('#viewpanel'), cube: $('#cube'), settings: $('#settings'), hint: $('#keys'), getPath: () => current, esc, toast, moveCut: () => markup.moveCut(),
   onView: key => { stage.goView(key || null); showView(key); } });
-const markup = createMarkup({ stage, stageEl: $('#stage'), bar: $('#markbar'), menu: $('#menu'), onSettings: () => viewbar.showSettings(), onCut: p => viewbar.cutAt(p), getPath: () => current, onNapkin: () => napkin.toggle(), onClaude: goToClaude });
+const markup = createMarkup({ stage, stageEl: $('#stage'), bar: $('#markbar'), menu: $('#menu'), onSettings: () => viewbar.showSettings(), onCut: p => viewbar.cutAt(p), toast, getPath: () => current, onNapkin: () => napkin.toggle(), onClaude: goToClaude });
 // Bring the terminal of the Claude session in this workspace to the front; none running: start one, or show how to install it
 async function goToClaude() {
   const r = await fetch('/api/claude/front', { method: 'POST' }).then(r => r.json()).catch(() => ({}));
