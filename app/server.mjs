@@ -6,7 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { pluginList, installPlugin, importFile, importNotes, newProject } from './imports.mjs';
+import { pluginList, installPlugin, importFile, importNotes, newProject, freeId, importing } from './imports.mjs';
 import { randomUUID } from 'node:crypto';
 import { APP, ASSETS, SUPPORT, PORT, DEFAULT_WS, DONATE_URL, VERSION, RELEASES_PAGE, RELEASES_API, CASK, workspace, scaffold, readConfig, writeConfig } from './paths.mjs';
 import { mcpHandler } from './mcp.mjs';
@@ -165,9 +165,10 @@ function list() {
           hasModel: fs.existsSync(path.join(f, 'model.js')) }; });
   };
   const items = scan('library/items', 'item'), projects = scan('projects', 'project');
-  // which models place each item, so deleting one can warn first
-  const users = [...projects, ...items].map(x => { try { return [x.id, fs.readFileSync(path.join(WS, x.path, 'model.js'), 'utf8')]; } catch { return [x.id, '']; } });
-  for (const it of items) it.usedBy = users.filter(([id, src]) => id !== it.id && new RegExp(`place\\(\\s*['"\`]${it.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`).test(src)).map(([id]) => id);
+  // which models use each item, so deleting one can warn and moving one can stop: its quoted id in a model.js that places items
+  // (a text match, so place(id) in a loop counts too; it can name a model that uses the word for something else)
+  const users = [...projects, ...items].map(x => { try { return [x, fs.readFileSync(path.join(WS, x.path, 'model.js'), 'utf8')]; } catch { return [x, '']; } });
+  for (const it of items) it.usedBy = users.filter(([x, src]) => x.path !== it.path && /\bplace\b/.test(src) && new RegExp(`['"\`]${it.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`).test(src)).map(([x]) => x.id);
   return { items, projects, skins: scan('library/skins', 'skin'), open: current };
 }
 
@@ -314,6 +315,28 @@ http.createServer(async (req, res) => {
       if (!abs || !name || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'bad path or name' });
       const meta = readJSON(f) || { id: path.basename(abs) }; meta.name = name; fs.writeFileSync(f, JSON.stringify(meta, null, 2) + '\n'); return json(res, 200, { ok: true, name });
     }
+    if (p === '/api/move' && req.method === 'POST') {   // library item <-> project: renames the folder and its json, copies and deletes nothing
+      const rel = u.searchParams.get('path') || '', abs = inside(WS, rel);
+      if (!abs || !/^(library\/items|projects)\/[^/.][^/]*$/.test(rel) || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'can only move a library item or a project' });
+      const toLib = rel.startsWith('projects/'), home = toLib ? 'library/items' : 'projects', id = path.basename(rel);
+      const usedBy = list().items.find(x => x.path === rel)?.usedBy || [];
+      if (usedBy.length) return json(res, 409, { error: `${id} is used by ${usedBy.join(', ')}: it stays in the Library` });
+      if (importing(rel)) return json(res, 409, { error: `${id} is still importing: move it when that is done` });
+      const metaFile = ['project.json', 'item.json'].map(n => path.join(abs, n)).find(f => fs.existsSync(f) && !readJSON(f));
+      if (metaFile) return json(res, 409, { error: `${path.basename(metaFile)} of ${id} has a syntax error: correct it first, so nothing in it is lost` });
+      fs.mkdirSync(path.join(WS, home), { recursive: true });
+      const to = `${home}/${freeId(path.join(WS, home), id)}`, dest = path.join(WS, to), [was, now] = toLib ? ['project.json', 'item.json'] : ['item.json', 'project.json'];
+      fs.renameSync(abs, dest);
+      const meta = readJSON(path.join(dest, was)) || readJSON(path.join(dest, now)) || { name: id };
+      if (toLib) { meta.id = path.basename(to); if (meta.category === 'project') delete meta.category; }
+      if (fs.existsSync(path.join(dest, was)) && !fs.existsSync(path.join(dest, now))) fs.renameSync(path.join(dest, was), path.join(dest, now));
+      fs.writeFileSync(path.join(dest, now), JSON.stringify(meta, null, 2) + '\n');
+      // what Claude has not read yet (drops, marks, napkin) must name the new folder
+      const old = new RegExp(`${rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g');
+      for (const f of ['imports.json', 'annotation.json', 'napkin.json'].map(n => path.join(OUT, n)).filter(fs.existsSync)) { const s = fs.readFileSync(f, 'utf8'), n = s.replace(old, () => to); if (n !== s) fs.writeFileSync(f, n); }
+      if (current === rel) { send({ type: 'moved', from: rel, to }); setOpen(to); }   // 'moved' first: the viewer keeps the marks
+      return json(res, 200, { ok: true, path: to });
+    }
     if (p === '/api/delete') {   // never deletes: moves the folder to workspace/.trash/
       const rel = u.searchParams.get('path') || '', abs = inside(WS, rel);
       if (!abs || !/^(library\/items|projects)\/[^/.][^/]*$/.test(rel) || !fs.existsSync(abs)) return json(res, 400, { error: 'can only trash a library item or a project' });
@@ -337,9 +360,9 @@ http.createServer(async (req, res) => {
       return json(res, 202, { started: true });
     }
     if (p === '/api/project/new' && req.method === 'POST') { const dir = newProject(WS); setOpen(dir); send({ type: 'tab', name: 'preview' }); return json(res, 200, { path: dir }); }
-    if (p === '/api/import' && req.method === 'POST') {   // a file dropped on the window: ?name=plan.dwg&target=projects/x
+    if (p === '/api/import' && req.method === 'POST') {   // a file dropped on the window: ?name=plan.dwg&to=preview|library|projects&target=projects/x
       const name = path.basename(u.searchParams.get('name') || 'file'), buf = await body(req);
-      try { const r = await importFile({ WS, OUT, buf, name, target: u.searchParams.get('target'), send });
+      try { const r = await importFile({ WS, OUT, buf, name, target: u.searchParams.get('target'), to: u.searchParams.get('to'), send });
         send({ type: 'import', name, stage: 'done', result: r }); return json(res, 200, r); }
       catch (e) { send({ type: 'import', name, stage: 'error', error: e.message }); return json(res, 422, { error: e.message }); }
     }

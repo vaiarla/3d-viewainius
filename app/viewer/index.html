@@ -21,8 +21,8 @@ header{position:relative;display:flex;align-items:center;gap:14px;padding:8px 12
 .tabs button[aria-selected=true]{background:var(--acc);color:#fff;box-shadow:0 1px 2px #0003}
 #where{font:12px var(--mono);color:var(--mid);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hbtn{border:1px solid var(--chipb);background:var(--chip);color:var(--ink);font:500 12px var(--f);padding:4px 10px;border-radius:6px;cursor:pointer}.hbtn:hover{border-color:var(--acc)}
-#drop{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:light-dark(#F6EBD3cc,#1E140Dcc);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);pointer-events:none}
-#drop>div{border:2px dashed var(--acc);border-radius:16px;padding:34px 46px;display:grid;gap:8px;text-align:center;background:var(--panel)}#drop b{font-size:20px}#drop span{color:var(--mid)}
+#drop{position:fixed;inset:44px 0 0;z-index:50;display:grid;place-items:center;background:light-dark(#F6EBD3cc,#1E140Dcc);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);pointer-events:none}
+#drop>div{border:2px dashed var(--acc);border-radius:16px;padding:34px 46px;display:grid;gap:8px;text-align:center;background:var(--panel)}#drop b{font-size:20px}#drop em{font:12.5px var(--m);color:light-dark(var(--acc),var(--acc2))}#drop span{color:var(--mid)}
 #setup{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:#0006}
 .step{border:1px solid var(--rule);border-radius:10px;padding:10px 12px;margin:0 0 10px;display:grid;gap:6px}.step h4{margin:0;font-size:14px;display:flex;gap:8px;align-items:center}
 .step h4 .n{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font:600 11px var(--f);background:var(--chip);border:1px solid var(--chipb)}.step.done h4 .n{background:var(--acc2);color:var(--acc2ink);border-color:var(--acc2)}
@@ -108,7 +108,7 @@ canvas.markup{position:absolute;inset:0;width:100%;height:100%;pointer-events:no
 #err.on~#markbar{bottom:auto;top:12px;left:auto;right:300px;transform:none}
 #menu{position:fixed;z-index:20;min-width:210px;padding:5px;display:grid}
 #menu button{border:0;background:none;color:var(--ink);font:13px var(--f);text-align:left;padding:5px 10px;border-radius:5px;cursor:pointer}
-#menu button:hover{background:var(--acc);color:#fff}#menu .bad{color:var(--bad)}#menu hr{border:0;border-top:1px solid var(--rule);margin:4px 0}
+#menu button:hover{background:var(--acc);color:#fff}#menu .bad{color:var(--bad)}#menu button:disabled{opacity:.45;background:none;color:var(--ink);cursor:default}#menu hr{border:0;border-top:1px solid var(--rule);margin:4px 0}
 #menu .warn{font-size:11.5px;color:#b26a00;padding:2px 10px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);top:54px;z-index:21;padding:8px 14px;font-size:12.5px}
 input.ren{font:600 13px var(--f);width:100%;padding:2px 4px;margin:8px 10px 0;width:calc(100% - 20px)}
@@ -162,7 +162,7 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mid)
 </main>
 <div id="menu" class="float" hidden></div><div id="toast" class="float" hidden></div>
 <div id="updnote" class="float" hidden title="Click to close"></div>
-<div id="drop" hidden><div><b>Drop to import</b><span>DWG, DXF, PDF or a picture of a plan → flat layout under the model · SKP → SketchUp report · STEP → library item</span></div></div>
+<div id="drop" hidden><div><b></b><em></em><span></span></div></div>
 <div id="setup" hidden><div class="pbox float"><div class="phd"><b>Set up 3D Viewainius</b><span>Three steps, once.</span><button class="hbtn" data-close>Close</button></div><div id="sbody"></div></div></div>
 <div id="plugins" hidden><div class="pbox float"><div class="phd"><b>Plugins</b><span>Readers for closed CAD formats. Read the terms, then install.</span><button class="hbtn" data-close>Close</button></div><div id="plist"></div></div></div>
 <script type="importmap">{ "imports": { "three": "/app/node_modules/three/build/three.module.js", "three/addons/": "/app/node_modules/three/examples/jsm/", "signature_pad": "/app/node_modules/signature_pad/dist/signature_pad.js", "camera-controls": "/app/node_modules/camera-controls/dist/camera-controls.module.js", "three-mesh-bvh": "/app/node_modules/three-mesh-bvh/build/index.module.js" } }</script>

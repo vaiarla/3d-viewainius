@@ -176,3 +176,87 @@ test('new empty project, then a dropped picture becomes its plan', async () => {
   const bad = await fetch(`${B}/api/import?name=Broken.png&target=${dir}`, { method: 'POST', body: Buffer.from('nope') });
   assert.equal(bad.status, 422);
 });
+// ---------- the tab a file is dropped on decides where it goes; items and projects can swap places ----------
+const drop = (name, body, q) => fetch(`${B}/api/import?name=${encodeURIComponent(name)}&${new URLSearchParams(q)}`, { method: 'POST', body }).then(async r => ({ code: r.status, ...await r.json() }));
+const readWs = (...p) => fs.readFileSync(path.join(ws, ...p), 'utf8');
+async function boxGlb() {   // 2 x 1 x 1 m, its origin deliberately away from the front bottom centre
+  const { writeGLB } = await import('../importers/glb.mjs'), f = path.join(ws, 'box.glb');
+  const position = new Float32Array([5, 3, 1, 7, 3, 1, 7, 4, 1, 5, 4, 0]);
+  await writeGLB(f, [{ name: 'box', position, index: new Uint32Array([0, 1, 2, 0, 2, 3]), color: [1, 0, 0] }]);
+  const b = fs.readFileSync(f); fs.rmSync(f); return b;
+}
+const STEP = fs.readFileSync(path.join(app, 'node_modules/occt-import-js/test/testfiles/cube-10x10mm/Cube 10x10.stp'));
+const dirs = d => fs.existsSync(path.join(ws, d)) ? fs.readdirSync(path.join(ws, d)).sort() : [];
+
+test('a GLB goes where it is dropped: library item, new project, or the open project', async () => {
+  const glb = await boxGlb();
+  const lib = await drop('Tür 1.glb', glb, { to: 'library', target: 'projects/sample-apartment' });
+  assert.equal(lib.path, 'library/items/tur-1'); assert.equal(lib.created, true);
+  const item = JSON.parse(readWs(lib.path, 'item.json'));
+  assert.equal(item.name, 'Tür 1'); assert.deepEqual(item.dimensions_mm, { l: 1000, w: 2000, h: 1000 });
+  assert.match(readWs(lib.path, 'model.js'), /g\.position\.set\(-6, -3, -1\)/, 'the origin is the centre of the front bottom edge');
+  const p1 = await drop('house.glb', glb, { to: 'projects', target: '' }), p2 = await drop('house.glb', glb, { to: 'projects', target: p1.path });
+  assert.equal(p1.path, 'projects/house'); assert.equal(p2.path, 'projects/house-2', 'Projects always starts a new one');
+  const before = readWs(p1.path, 'model.js'), into = await drop('door.glb', glb, { to: 'preview', target: p1.path });
+  assert.equal(into.path, p1.path); assert.equal(into.shown, false); assert.equal(readWs(p1.path, 'model.js'), before, 'the model of the user is not touched');
+  assert.ok(fs.existsSync(path.join(ws, p1.path, 'imports/door/source.glb')));
+  assert.equal((await drop('chair.glb', glb, { to: 'preview', target: 'library/items/tur-1' })).path, 'projects/chair', 'no project open: a new one');
+});
+test('a STEP file goes where it is dropped too', async () => {
+  const lib = await drop('cube.stp', STEP, { to: 'library' }), neu = await drop('cube.stp', STEP, { to: 'projects' });
+  assert.equal(lib.path, 'library/items/cube'); assert.equal(neu.path, 'projects/cube');
+  assert.deepEqual(JSON.parse(readWs(lib.path, 'item.json')).dimensions_mm, { l: 10, w: 10, h: 10 });
+  assert.match(readWs(neu.path, 'model.js'), /loadGLB\('imports\/cube\/model\.glb'\)/); assert.ok(fs.existsSync(path.join(ws, neu.path, 'imports/cube/model.glb')));
+  assert.ok(!fs.existsSync(path.join(ws, neu.path, 'item.json')));
+  const items = dirs('library/items'), into = await drop('part.stp', STEP, { to: 'preview', target: neu.path });
+  assert.equal(into.path, neu.path); assert.deepEqual(dirs('library/items'), items, 'nothing is added to the library');
+  assert.equal((await drop('cube.stp', STEP, {})).path, 'library/items/cube-2', 'without a tab (Claude) STEP stays a library item');
+});
+test('refused drops leave nothing behind', async () => {
+  const items = dirs('library/items'), projects = dirs('projects');
+  const plan = await drop('ground.dwg', 'x', { to: 'library' }); assert.equal(plan.code, 422); assert.match(plan.error, /^ground\.dwg is a plan, not a library item/);
+  assert.match((await drop('web.glb', '<html>', { to: 'projects' })).error, /not a GLB/);
+  assert.equal((await drop('bad.stp', 'nope', { to: 'projects' })).code, 422);
+  assert.equal((await drop('a.glb', 'glTF', { to: '../x' })).code, 422);
+  assert.deepEqual(dirs('library/items'), items); assert.deepEqual(dirs('projects'), projects);
+});
+test('move between Library and Projects: never overwrites, never breaks a project', async () => {
+  const move = p => fetch(`${B}/api/move?path=${encodeURIComponent(p)}`, { method: 'POST' }).then(async r => ({ code: r.status, ...await r.json() }));
+  const a = await drop('villa.glb', await boxGlb(), { to: 'projects' }), other = await drop('villa.glb', await boxGlb(), { to: 'library' });
+  await fetch(`${B}/api/open?path=${a.path}`);
+  const model = readWs(a.path, 'model.js'), taken = readWs(other.path, 'model.js');
+  const m = await move(a.path);
+  assert.equal(m.path, 'library/items/villa-2', 'the name is taken: the other item stays as it is'); assert.equal(readWs(other.path, 'model.js'), taken);
+  assert.equal(readWs(m.path, 'model.js'), model); assert.ok(!fs.existsSync(path.join(ws, a.path)));
+  const meta = JSON.parse(readWs(m.path, 'item.json')); assert.equal(meta.id, 'villa-2'); assert.equal(meta.name, 'villa'); assert.equal(meta.category, undefined);
+  assert.equal((await fetch(`${B}/api/list`).then(r => r.json())).open, m.path, 'the open model stays open');
+  assert.match(await fetch(`${B}/api/context`).then(r => r.text()), /library\/items\/villa-2 shows it/, 'Claude is told the new folder');
+  // placed by a project: blocked
+  const user = await fetch(`${B}/api/project/new`, { method: 'POST' }).then(r => r.json());
+  fs.writeFileSync(path.join(ws, user.path, 'model.js'), "export default async ({ place }) => { await place('villa-2'); }");
+  const no = await move(m.path); assert.equal(no.code, 409); assert.match(no.error, /used by/); assert.ok(fs.existsSync(path.join(ws, m.path, 'model.js')));
+  fs.writeFileSync(path.join(ws, user.path, 'model.js'), 'export default () => {}');
+  assert.equal((await move(m.path)).path, 'projects/villa-2'); assert.ok(fs.existsSync(path.join(ws, 'projects/villa-2/project.json'))); assert.ok(!fs.existsSync(path.join(ws, 'projects/villa-2/item.json')));
+  for (const p of ['projects/..', 'library', '../x', 'projects/none']) assert.equal((await move(p)).code, 400);
+});
+test('importing never loses work: assemblies, same names, a model written meanwhile', async () => {
+  const asm = fs.readFileSync(path.join(app, 'node_modules/occt-import-js/test/testfiles/cax-if/s1-c5-214/s1-c5-214.stp'));   // glTF-Transform prints while it converts this one
+  const [a, neu] = await Promise.all([drop('asm.stp', asm, { to: 'library' }), fetch(`${B}/api/project/new`, { method: 'POST' }).then(r => r.json())]);
+  assert.equal(a.path, 'library/items/asm', a.error);
+  const glb = await boxGlb(), one = await drop('part.glb', glb, { to: 'projects' }), two = await drop('part.glb', glb, { to: 'preview', target: one.path });
+  assert.equal(one.file, 'projects/part/imports/part/source.glb'); assert.equal(two.file, 'projects/part/imports/part-2/source.glb');
+  const wait = drop('late.stp', asm, { to: 'preview', target: neu.path }), mine = 'export default () => {}   // written by Claude while the file was converting';
+  while (!fs.existsSync(path.join(ws, neu.path, 'imports/late'))) await new Promise(r => setTimeout(r, 5));
+  fs.writeFileSync(path.join(ws, neu.path, 'model.js'), mine);
+  const busy = await fetch(`${B}/api/move?path=${neu.path}`, { method: 'POST' }); assert.equal(busy.status, 409); assert.match((await busy.json()).error, /still importing/);
+  assert.equal((await wait).shown, false); assert.equal(readWs(neu.path, 'model.js'), mine);
+});
+test('move stops for an item used by a project of the same name or in a loop, and for a damaged json', async () => {
+  const move = p => fetch(`${B}/api/move?path=${p}`, { method: 'POST' }).then(r => r.status), glb = await boxGlb();
+  const item = await drop('barn.glb', glb, { to: 'library' }), proj = await drop('barn.glb', glb, { to: 'projects' });
+  assert.equal(path.basename(item.path), path.basename(proj.path));
+  fs.writeFileSync(path.join(ws, proj.path, 'model.js'), "export default async ({ place }) => { for (const id of ['barn']) await place(id); }");
+  assert.equal(await move(item.path), 409);
+  fs.writeFileSync(path.join(ws, proj.path, 'project.json'), '{ "name": "Barn", "notes": ["keep"], }');
+  assert.equal(await move(proj.path), 409); assert.match(readWs(proj.path, 'project.json'), /keep/);
+});

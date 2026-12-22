@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { APP } from './paths.mjs';
 import { imageSize } from 'image-size';
+import { modelCode, itemMeta, writeNew } from './importers/scaffold.mjs';
 import { findTool, sketchupApp, isRunning, launchApp, rasterize } from './platform.mjs';
 
 const has = fs.existsSync;
@@ -63,51 +64,80 @@ export default async function build({ underlay, view, info }) {
 const EMPTY_MARK = '// Empty project: drop a plan, a picture or a PDF on the window, or tell Claude what to build.';
 const EMPTY_MODEL = `${EMPTY_MARK}\nexport default async function build({ info }) {\n  info({ title: 'New project', notes: ['Empty. Drop a plan, a picture or a PDF on the window, or tell Claude what to build.'] });\n}\n`;
 const untouched = file => has(file) && fs.readFileSync(file, 'utf8').startsWith(EMPTY_MARK);
+export function freeId(home, base) { let id = base, n = 2; while (has(path.join(home, id))) id = `${base}-${n++}`; return id; }   // a folder name nothing uses yet
 export function newProject(WS) {
-  let id = 'new-project', n = 2; while (has(path.join(WS, 'projects', id))) id = `new-project-${n++}`;
+  const id = freeId(path.join(WS, 'projects'), 'new-project'), n = +(id.match(/\d+$/)?.[0] || 1) + 1;
   const dir = path.join(WS, 'projects', id); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'model.js'), EMPTY_MODEL);
   fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify({ name: n > 2 ? `New project ${n - 1}` : 'New project', category: 'project', notes: [`Started empty ${new Date().toISOString().slice(0, 10)}.`] }, null, 2));
   return `projects/${id}`;
 }
 
-// buf: the dropped file; target: what the preview shows (a project receives the file, anything else starts a new project)
-export async function importFile({ WS, OUT, buf, name, target, send }) {
+// buf: the dropped file. to: where the user dropped it (the open tab):
+//   'preview'  into the project the preview shows (target); a new project when it shows none
+//   'library'  a new library item (models only)      'projects'  always a new project
+// Without `to` (Claude's import tool): as 'preview', but STEP becomes a library item.
+const busy = [];   // folders an import is still writing into: they must not move
+export const importing = dir => busy.includes(dir);
+export async function importFile(o) {
+  let held = null;
+  try { return await importInto({ ...o, hold: dir => { held = dir; busy.push(dir); } }); } finally { if (held) busy.splice(busy.indexOf(held), 1); }
+}
+async function importInto({ WS, OUT, buf, name, target, to, send, hold }) {
   const env = { ...process.env, VIEWAINIUS_WORKSPACE: WS };
   const ext = path.extname(name).toLowerCase(), kind = KIND[ext];
   if (!kind) throw new Error(`can't import ${ext || 'this file'} yet: drop ${ACCEPTS.join(' ')}`);
   const base = slug(path.basename(name, ext));
   const say = (stage, extra = {}) => send({ type: 'import', name, stage, ...extra });
 
-  if (kind === 'step') {   // supplier CAD part -> a new library item
-    let id = base, n = 2; while (has(path.join(WS, 'library/items', id))) id = `${base}-${n++}`;
-    const tmp = path.join(OUT, `drop-${Date.now()}${ext}`); fs.writeFileSync(tmp, buf);
-    say('converting STEP');
-    try { await run(process.execPath, [path.join(APP, 'importers/step.mjs'), tmp, id, '--name', path.basename(name, ext)], { env }); } finally { fs.rmSync(tmp, { force: true }); }
-    return note(OUT, { name, kind, path: `library/items/${id}`, summary: `new library item library/items/${id} (check its size and up axis against the datasheet; STEP up axis varies by supplier)` });
-  }
+  const title = path.basename(name, ext), library = to === 'library' || (!to && kind === 'step');
+  if (to && !['preview', 'library', 'projects'].includes(to)) throw new Error(`unknown destination: ${to}`);
+  if (library && (kind === 'plan' || kind === 'picture')) throw new Error(`${name} is a plan, not a library item. Drop it on Projects to start a project, or on Preview to put it under the open one.`);
+  if (kind === 'glb' && buf.subarray(0, 4).toString('latin1') !== 'glTF') throw new Error(`${name} is not a GLB file (a browser may have saved a web page instead)`);
 
-  let dir = /^projects\/[^/.][^/]*$/.test(target || '') && has(path.join(WS, target, 'model.js')) ? target : null, created = false;   // only a project folder directly under projects/
-  if (!dir) { let id = base, n = 2; while (has(path.join(WS, 'projects', id))) id = `${base}-${n++}`; dir = `projects/${id}`; created = true; }
-  const idir = path.join(WS, dir, 'imports', base); fs.mkdirSync(idir, { recursive: true });
+  let dir = !library && to !== 'projects' && /^projects\/[^/.][^/]*$/.test(target || '') && has(path.join(WS, target, 'model.js')) ? target : null, created = false;   // only a project folder directly under projects/
+  if (!dir) { const home = library ? 'library/items' : 'projects'; dir = `${home}/${freeId(path.join(WS, home), base)}`; created = true; }
+  hold(dir);
+  // a second model of the same name gets its own folder: the first may be placed already. A plan or SKP replaces its older version.
+  const sub = kind === 'glb' || kind === 'step' ? freeId(path.join(WS, dir, 'imports'), base) : base;
+  const idir = path.join(WS, dir, 'imports', sub); fs.mkdirSync(idir, { recursive: true });
   const src = path.join(idir, `source${ext}`); fs.writeFileSync(src, buf);
-  const rel = `imports/${base}`;
-  const title = path.basename(name, ext);
-  const starter = code => {   // a new project always gets model.js + project.json, so its card opens
+  const rel = `imports/${sub}`;
+  const undo = () => { if (created) fs.rmSync(path.join(WS, dir), { recursive: true, force: true }); };   // no half-made folder (we just created it)
+  const starter = (code, size) => {   // a new folder always gets model.js and its json, so its card opens
     fs.writeFileSync(path.join(WS, dir, 'model.js'), code);
-    fs.writeFileSync(path.join(WS, dir, 'project.json'), JSON.stringify({ name: title, category: 'project', notes: [`Started from ${name} (dropped ${new Date().toISOString().slice(0, 10)}).`] }, null, 2));
+    if (library) writeNew(path.join(WS, dir), 'item.json', itemMeta({ id: path.basename(dir), name: title, kind, from: name, size }));
+    else fs.writeFileSync(path.join(WS, dir, 'project.json'), JSON.stringify({ name: title, category: 'project', notes: [`Started from ${name} (dropped ${new Date().toISOString().slice(0, 10)}).`] }, null, 2));
   };
-  const fresh = created || untouched(path.join(WS, dir, 'model.js'));   // nothing of the user's in model.js yet: the dropped file may become the starting model
-  if (fresh && (kind === 'glb' || kind === 'skp')) starter(kind === 'glb'
-    ? `// ${title}: started from a dropped GLB.\nexport default async function build({ loadGLB, view }) {\n  await loadGLB('${rel}/source.glb');\n}\n`
-    : `// ${title}: started from a dropped SketchUp file. Its report (${rel}/sketchup-report.json) has the sizes: redraw from it.\nexport default async function build({ kit, layer }) {\n  const g = layer('main', 'Model');\n  kit.bb(-0.5, 0, -1, 0.5, 0.05, 0, kit.M('#cfcac2'), g);   // placeholder slab until it is redrawn\n}\n`);
+  // nothing of the user's in model.js yet: the dropped file may become the starting model. Asked again after every wait: Claude may have written it meanwhile
+  const isFresh = () => { const f = path.join(WS, dir, 'model.js'); return !has(f) || untouched(f); };
+  let fresh = isFresh();
+  const what = library ? 'library item' : 'project';
+
+  if (kind === 'glb' || kind === 'step') {
+    let file = `${rel}/source.glb`, size = null, offset = null, check = '';
+    if (kind === 'step') {
+      say('converting STEP'); file = `${rel}/model.glb`;
+      try {
+        await run(process.execPath, [path.join(APP, 'importers/step.mjs'), src, base, '--out', idir], { env });
+        size = Object.values(JSON.parse(fs.readFileSync(path.join(idir, 'import-report.json'), 'utf8')).size_mm).map(v => v / 1000);   // the report, not the output: libraries print there too
+      } catch (e) { fs.rmSync(idir, { recursive: true, force: true }); undo(); throw e; }
+      check = ' Check its size and up axis against the datasheet (STEP up axis varies by supplier).';
+    } else try { ({ size, offset } = JSON.parse(await run(process.execPath, [path.join(APP, 'importers/measure-glb.mjs'), src]))); }
+    catch { check = ' Its size could not be measured: check it, and where its origin is.'; }   // the viewer may still load it
+    fresh = isFresh(); if (fresh) starter(modelCode({ from: name, rel: file, size, offset }), size);
+    return note(OUT, { name, kind, path: dir, created, shown: fresh, file: `${dir}/${file}`,
+      summary: (fresh ? `${what} ${dir} shows it` : `saved in ${dir}; not placed yet: add \`const g = await loadGLB('${file}')\` to ${dir}/model.js and set g.position` + (offset ? ` (g.position.set(${offset.map(v => +v.toFixed(4)).join(', ')}) puts the centre of its front bottom edge at 0, 0, 0)` : ''))
+        + (size ? `. Size ${size.map(v => +v.toFixed(3)).join(' × ')} m (width × height × depth).` : '.') + check });
+  }
+  if (fresh && kind === 'skp') starter(`// ${title}: started from a dropped SketchUp file. Its report (${rel}/sketchup-report.json) has the sizes: redraw from it.\nexport default async function build({ kit, layer }) {\n  const g = layer('main', 'Model');\n  kit.bb(-0.5, 0, -1, 0.5, 0.05, 0, kit.M('#cfcac2'), g);   // placeholder slab until it is redrawn\n}\n`);
 
   if (kind === 'plan') {
     say(ext === '.dwg' ? 'converting DWG (LibreDWG)' : 'reading DXF');
     try { await run(process.execPath, ['--max-old-space-size=8192', path.join(APP, 'importers/dxf.mjs'), src, idir], { env }); }
-    catch (e) { if (created) fs.rmSync(path.join(WS, dir), { recursive: true, force: true }); throw e; }   // no half-made project folder (we just created it)
+    catch (e) { undo(); throw e; }
     const m = JSON.parse(fs.readFileSync(path.join(idir, 'underlay.json'), 'utf8'));
-    if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title));
+    fresh = isFresh(); if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title));
     const shown = m.layers.filter(l => l.visible);
     return note(OUT, { name, kind, path: dir, created, shown: fresh, file: `${dir}/${rel}/underlay.json`,
       summary: `2D plan ${m.size_m.join(' × ')} m (units ${m.units}), ${m.segments} line segments, ${shown.length} of ${m.layers.length} layers shown, ${m.texts.length} texts`
@@ -117,15 +147,15 @@ export async function importFile({ WS, OUT, buf, name, target, send }) {
   if (kind === 'picture') {   // a scan, photo, screenshot or PDF of a plan: shown flat on the ground like a drawn plan, at an assumed size
     const pdf = ext === '.pdf'; let image = `source${ext}`;
     let px; try { px = pdf ? null : imageSize(buf); } catch { px = null; }
-    if (!pdf && !px) { if (created) fs.rmSync(path.join(WS, dir), { recursive: true, force: true }); throw new Error('this picture could not be read'); }
+    if (!pdf && !px) { undo(); throw new Error('this picture could not be read'); }
     if (pdf || Math.max(px.width, px.height) > PICTURE_MAX_PX) {
       say(pdf ? 'turning the PDF into a picture' : 'scaling the picture down'); image = pdf ? 'page-1.png' : 'picture.png';
       try { await rasterize(src, path.join(idir, image), PICTURE_MAX_PX); px = imageSize(fs.readFileSync(path.join(idir, image))); }
-      catch (e) { if (created) fs.rmSync(path.join(WS, dir), { recursive: true, force: true }); throw e; }
+      catch (e) { undo(); throw e; }
     }
     const size_m = [PICTURE_ASSUMED_WIDTH_M, +(PICTURE_ASSUMED_WIDTH_M * px.height / px.width).toFixed(3)];
     fs.writeFileSync(path.join(idir, 'underlay.json'), JSON.stringify({ kind: 'picture', source: name, image, px: [px.width, px.height], size_m, scale: 'assumed', layers: [], texts: [], warnings: [] }, null, 2));
-    if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title));
+    fresh = isFresh(); if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title));
     return note(OUT, { name, kind: pdf ? 'pdf' : 'picture', path: dir, created, shown: fresh, file: `${dir}/${rel}/underlay.json`,
       summary: `${pdf ? 'PDF (first page only, as a picture)' : 'picture'} ${px.width} × ${px.height} px: read ${dir}/${rel}/${pdf ? 'source.pdf' : image} to see what it shows`
         + (fresh ? `; project ${dir} already shows it flat on the ground` : `; not placed yet: add \`await underlay('${rel}/underlay.json', { at: [x, 0, z], rot, width })\` to ${dir}/model.js`)
@@ -134,13 +164,12 @@ export async function importFile({ WS, OUT, buf, name, target, send }) {
   if (kind === 'skp') {
     say('SketchUp pre-flight report');
     const report = path.join(idir, 'sketchup-report.json');
-    if (!sketchupApp()) return note(OUT, { name, kind, path: dir, summary: `SketchUp file saved to ${dir}/${rel}/source.skp; no report: SketchUp is not installed (Plugins)` });
-    try { await skpReport(src, report, say); } catch (e) { return note(OUT, { name, kind, path: dir, summary: `SketchUp file saved; report failed: ${e.message}` }); }
+    if (!sketchupApp()) return note(OUT, { name, kind, path: dir, created, shown: fresh, summary: `SketchUp file saved to ${dir}/${rel}/source.skp; no report: SketchUp is not installed (Plugins)` });
+    try { await skpReport(src, report, say); } catch (e) { return note(OUT, { name, kind, path: dir, created, shown: fresh, summary: `SketchUp file saved; report failed: ${e.message}` }); }
     const r = has(report) ? JSON.parse(fs.readFileSync(report, 'utf8')) : null;
-    return note(OUT, { name, kind, path: dir, file: `${dir}/${rel}/sketchup-report.json`,
+    return note(OUT, { name, kind, path: dir, created, shown: fresh, file: `${dir}/${rel}/sketchup-report.json`,
       summary: r?.ok ? `SketchUp model ${r.bounds_m.join(' × ')} m, ${r.totals.faces_drawn} faces, ${r.totals.instances} parts, units ${r.units.length_unit}. Report: ${dir}/${rel}/sketchup-report.json (use it for sizes; redraw natively)` : `SketchUp report failed: ${r?.error || 'no report (SketchUp may be waiting on a window)'}` });
   }
-  if (kind === 'glb') return note(OUT, { name, kind, path: dir, summary: `GLB saved to ${dir}/${rel}/source.glb: load it with loadGLB('${rel}/source.glb')` });
 }
 
 // SketchUp pre-flight: open a copy in SketchUp with the read-only Ruby script, wait for the report, SketchUp quits itself

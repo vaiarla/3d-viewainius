@@ -200,14 +200,17 @@ document.addEventListener('contextmenu', e => {
   e.preventDefault();
   const p = c.dataset.open, x = [...lists.items, ...lists.projects].find(x => x.path === p);
   const used = x?.usedBy?.length ? `<div class="warn">Used by ${esc(x.usedBy.join(', '))}</div>` : '';
-  menu.innerHTML = `<button data-act="open">Open</button><button data-act="rename">Rename…</button><button data-act="copy">Copy path for Claude</button><button data-act="reveal">Show in Finder</button><hr>${used}<button data-act="delete" class="bad">Move to trash…</button>`;
-  menu.hidden = false; menu.style.left = Math.min(e.clientX, innerWidth - 230) + 'px'; menu.style.top = Math.min(e.clientY, innerHeight - 220) + 'px';
+  menu.innerHTML = `<button data-act="open">Open</button><button data-act="rename">Rename…</button><button data-act="copy">Copy path for Claude</button><button data-act="reveal">Show in Finder</button><hr>${used}<button data-act="move"${used ? ' disabled' : ''}>Move to ${p.startsWith('projects/') ? 'Library' : 'Projects'}</button><button data-act="delete" class="bad">Move to trash…</button>`;
+  menu.hidden = false; menu.style.left = Math.min(e.clientX, innerWidth - 230) + 'px'; menu.style.top = Math.min(e.clientY, innerHeight - 250) + 'px';
   menu.onclick = async ev => {
     const a = ev.target.dataset.act; if (!a) return; ev.stopPropagation();
     if (a === 'open') { hideMenu(); fetch(`/api/open?path=${encodeURIComponent(p)}`); }
     if (a === 'copy') { hideMenu(); navigator.clipboard?.writeText(`${appInfo.workspace}/${p}`).then(() => toast('Path copied'), () => toast('Could not copy the path')); }
     if (a === 'reveal') { hideMenu(); fetch(`/api/reveal?path=${encodeURIComponent(p)}`); }
     if (a === 'rename') { hideMenu(); renameCard(c, p, x?.name); }
+    if (a === 'move') { hideMenu(); const r = await fetch(`/api/move?path=${encodeURIComponent(p)}`, { method: 'POST' }).then(r => r.json()).catch(e => ({ error: e.message }));
+      if (r.error) return toast(r.error);
+      const lib = r.path.startsWith('library/'); tab(lib ? 'library' : 'projects'); refreshLists(); toast(`${x?.name || p} is now in ${lib ? 'the Library' : 'Projects'}`); }
     if (a === 'delete') { ev.target.textContent = 'Click again to move to trash'; ev.target.dataset.act = 'delete2'; }
     if (a === 'delete2') { hideMenu(); const r = await fetch(`/api/delete?path=${encodeURIComponent(p)}`).then(r => r.json()); refreshLists(); toast(r.error || `Moved to ${r.trash} (restore by moving it back)`); }
   };
@@ -222,19 +225,30 @@ function renameCard(card, p, name) {
 }
 // ---------- drop a file on the window: the server converts it (see app/imports.mjs) ----------
 let dragDepth = 0;
-addEventListener('dragenter', e => { if (![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); dragDepth++; $('#drop').hidden = false; });
+const openTab = () => document.querySelector('[data-tab][aria-selected="true"]').dataset.tab;
+const openProject = () => current?.startsWith('projects/') ? current : '';
+function dropText() {   // the tab decides where the file goes; the file's type is not known before the drop
+  const models = 'GLB, STEP, SKP', plans = 'DWG, DXF, PDF, pictures', all = `Models: ${models}  ·  Plans: ${plans}`, p = openProject();
+  const [title, where, sub] = { library: ['Add to the Library', '', `Models you can place in any project: ${models}`], projects: ['Start a new project', '', all],
+    preview: p ? ['Add to this project', lists.projects.find(x => x.path === p)?.name || p.split('/').pop(), all] : ['Start a new project', '', 'No project is open, so the file starts a new one'] }[openTab()];
+  $('#drop b').textContent = title; $('#drop em').textContent = where; $('#drop em').hidden = !where; $('#drop span').textContent = sub;
+}
+addEventListener('dragenter', e => { if (![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); if (!dragDepth++) dropText(); $('#drop').hidden = false; });
 addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
 addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('#drop').hidden = true; } });
 addEventListener('drop', async e => {
   e.preventDefault(); dragDepth = 0; $('#drop').hidden = true;
-  for (const f of e.dataTransfer.files) {
+  const to = openTab(); let target = openProject(), show = null;   // read once: opening a result changes both
+  for (const f of [...e.dataTransfer.files]) {
     toast(`Importing ${f.name} (${(f.size / 1e6).toFixed(1)} MB)…`);
-    const r = await fetch(`/api/import?name=${encodeURIComponent(f.name)}&target=${encodeURIComponent(current || '')}`, { method: 'POST', body: f }).then(r => r.json()).catch(e => ({ error: e.message }));
-    if (r.error) { toast(`Could not import ${f.name}: ${r.error}`); continue; }
-    refreshLists();
-    if (r.created || r.kind === 'step') fetch(`/api/open?path=${encodeURIComponent(r.path)}`);
-    toast(`${f.name}: ${r.created ? 'new project ' + r.path + '. ' : ''}${r.summary.split(';')[0]}. Claude sees it with your next message.`);
+    const r = await fetch(`/api/import?name=${encodeURIComponent(f.name)}&to=${to}&target=${encodeURIComponent(target)}`, { method: 'POST', body: f }).then(r => r.json()).catch(e => ({ error: e.message }));
+    if (r.error) { toast(r.error.startsWith(f.name) ? r.error : `Could not import ${f.name}: ${r.error}`, 9000); continue; }
+    if (r.created) { show = r.path; if (to === 'preview') target = r.path; }   // more files of the same drop join the project the first one started
+    const place = r.path.startsWith('library/') ? 'the Library' : r.created ? 'a new project' : lists.projects.find(x => x.path === r.path)?.name || r.path;
+    toast(r.kind === 'skp' ? `${f.name}, in ${place}: ${r.summary}` : `${f.name} is in ${place}. ${r.shown ? 'Claude sees it' : 'Claude can place it'} with your next message.`, r.kind === 'skp' ? 9000 : 5000);
   }
+  refreshLists();
+  if (show) fetch(`/api/open?path=${encodeURIComponent(show)}`);
 });
 
 // ---------- setup: workspace folder + Claude Code plugin (opens by itself on first launch) ----------
@@ -371,6 +385,7 @@ function connect() {
     if (m.type === 'window') mac?.postMessage({ cmd: 'snapshot', id: m.id });
     if (m.type === 'consumed') markup.consumed();
     if (m.type === 'napkin-seen') napkin.consumed();
+    if (m.type === 'moved' && current === m.from) { current = m.to; if (lastGood === m.from) lastGood = m.to; }   // same model, new folder: its marks stay
     if (m.type === 'open') { tab('preview'); open(m.path); }
     if (m.type === 'plugin') pluginEvent(m);
     if (m.type === 'workspace') { refreshLists(); setupState(); loadInfo(); }
