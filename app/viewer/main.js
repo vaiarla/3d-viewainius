@@ -116,8 +116,8 @@ async function selectElement(key) {
 $('#elements').addEventListener('click', e => { const b = e.target.closest('[data-el]'); if (b) selectElement(b.dataset.el); });
 
 // ---------- neutral controls, generated from what the model declares ----------
-// Four cards the user arranges (cards.js): View, Layers, Options, Sliders. A card with nothing in it is hidden.
-const cards = createCards($('#controls'));
+// Cards the user arranges (cards.js): Layers, Options, Sliders, and Info when it was dragged away from the right column. A card with nothing in it is hidden.
+const cards = createCards($('#controls'), $('#info'));
 const GROUPS = { model: '3D model', plans: '2D plans', notes: 'Annotations' };
 function buildControls() {
   const m = stage.model, el = $('#controls');
@@ -135,7 +135,8 @@ function buildControls() {
   const options = m.controls.filter(c => c.type !== 'slider'), sliders = m.controls.filter(c => c.type === 'slider');
   const lang = m.langs.size > 1 ? `<div class="gh">Language</div><div class="chips">${[...m.langs].map(l => `<button class="chip" data-lang="${l}" aria-pressed="${stage.lang === l}">${l.toUpperCase()}</button>`).join('')}</div>` : '';
   const card = id => `<div id="${id}" class="float ctl"></div>`;
-  el.innerHTML = ['ctl-layers', 'ctl-options', 'ctl-sliders'].map(card).join('');
+  const info = el.querySelector('#info');   // it stays: it is filled by buildInfo
+  el.innerHTML = ['ctl-layers', 'ctl-options', 'ctl-sliders'].map(card).join(''); if (info) el.append(info);
   if (filled.length) panel('ctl-layers', 'Layers', `<div class="sc">${layersHtml}</div>`, { sum: '' }); else $('#ctl-layers').hidden = true;
   if (options.length || lang) panel('ctl-options', 'Options', `<div class="sc">${options.map(ctl).join('')}${lang}</div>`, { sum: '' }); else $('#ctl-options').hidden = true;
   if (sliders.length) panel('ctl-sliders', 'Sliders', `<div class="sc">${sliders.map(ctl).join('')}</div>`, { sum: '' }); else $('#ctl-sliders').hidden = true;
@@ -188,7 +189,8 @@ async function buildInfo(dir) {
     (inf.stats ? `<dl>${inf.stats.map(([v, s]) => row(s, v)).join('')}</dl>` : '') +
     (inf.legend ? `<div>${inf.legend.map(([c, s]) => `<div><i style="background:${esc(c)}"></i>${esc(T(s))}</div>`).join('')}</div>` : '') +
     (meta.notes?.length ? `<ul>${meta.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '') +
-    (rep.warnings.length ? `<ul style="color:var(--bad)">${rep.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''));
+    (rep.warnings.length ? `<ul style="color:var(--bad)">${rep.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''), { sum: '' });
+  cards.layout();   // Info may be one of the cards, and now it has its height
 }
 addEventListener('keydown', e => { if (e.target.closest('input') || e.metaKey || e.ctrlKey || e.altKey) return;   // Cmd+M and the like belong to the Mac
   if (napkin.isOpen()) { if (e.key === 'n' || e.key === 'Escape') napkin.toggle(); return; }   // the sheet covers the model: its keys only
@@ -202,7 +204,7 @@ addEventListener('keydown', e => { if (e.target.closest('input') || e.metaKey ||
 const napkin = createNapkin({ stageEl: $('#stage'), getPath: () => current, toast });
 const viewbar = createViewbar({ stage, bar: $('#viewbar'), panel: $('#viewpanel'), cube: $('#cube'), settings: $('#settings'), hint: $('#keys'), getPath: () => current, esc, toast, moveCut: () => markup.moveCut(),
   onView: key => { stage.goView(key || null); showView(key); } });
-const markup = createMarkup({ stage, stageEl: $('#stage'), bar: $('#markbar'), menu: $('#menu'), onSettings: () => viewbar.showSettings(), onCut: p => viewbar.cutAt(p), toast, getPath: () => current, onNapkin: () => napkin.toggle(), onClaude: goToClaude });
+const markup = createMarkup({ stage, stageEl: $('#stage'), bar: $('#markbar'), tray: $('#tray'), menu: $('#menu'), onSettings: () => viewbar.showSettings(), onCut: p => viewbar.cutAt(p), toast, getPath: () => current, onNapkin: () => napkin.toggle(), onClaude: goToClaude });
 // Bring the terminal of the Claude session in this workspace to the front; none running: start one, or show how to install it
 async function goToClaude() {
   const r = await fetch('/api/claude/front', { method: 'POST' }).then(r => r.json()).catch(() => ({}));
@@ -351,7 +353,7 @@ $('#setup').addEventListener('click', async e => {
 });
 setupState().then(s => { if (!s.seen && !s.chosen) showSetup(); });
 let appInfo = {};   // version and workspace folder, kept so a click can use them without waiting
-const loadInfo = () => fetch('/api/info').then(r => r.json()).then(i => { appInfo = i; $('#ver').textContent = `v${i.version} · `; });
+const loadInfo = () => fetch('/api/info').then(r => r.json()).then(i => { appInfo = i; $('#ver').textContent = `v${i.version}`; });
 loadInfo();
 // a newer release: a button in the top bar. It updates by itself (Homebrew) or downloads the .dmg in the browser
 let upd = {}, updTimer;
