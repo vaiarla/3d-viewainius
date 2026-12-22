@@ -99,3 +99,10 @@ Status: OPEN · Severity: low · Found: 2026-12-22 (code review of pull request 
 - **Cause:** `.viewer/upgrades.json` is keyed by path; `/api/move` and `/api/delete` in `app/server.mjs` do not update it.
 - **Why open:** nothing is lost or changed, and "bring this model up to date" always lists everything.
 - **Idea:** rename the key in `/api/move`, drop it in `/api/delete`.
+
+## BUG-015 — An update of the app does not update the Claude plugin
+Status: OPEN · Severity: medium · Found: 2026-12-22 (code review of pull request #19)
+- **Symptom:** after an update, Claude Code keeps the plugin (skill, hooks, connection) of the version that was installed with the Claude button. Nothing tells the user.
+- **Cause:** the app copies its plugin to `Application Support/3D Viewainius/claude-marketplace` only in `/api/setup/connect` (`app/server.mjs`), which runs on a click on Connect or Reinstall.
+- **Why open:** it was so before this change, and older plugins keep working with a newer app. Reinstall in the Claude panel repairs it.
+- **Idea:** at the start, compare the version of that copy with the app's own and refresh it, or show a hint in the Claude panel.

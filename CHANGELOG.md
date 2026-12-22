@@ -4,9 +4,9 @@ What changed for someone using the app, newest first. One entry per version, at 
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
 ## 0.2.23 — 2026-12-22
-- **Claude finds out when the app is closed.** The tools then say "open 3D Viewainius", and work again when the app is open.
+- **You can start Claude Code before the app.** With the app closed, the tools say "open it", and work as soon as it is open.
 - The Claude plugin now has its own description, with everything it runs and sends, and its licence.
-- Restart Claude Code after the update, so that it loads the new plugin.
+- To get the new plugin after the update: click **Claude**, then **Reinstall**, and restart Claude Code.
 
 ## 0.2.22 — 2026-12-22
 - **Updates reach your older models.** When you open a model that has old code the app now does better, for example its own section sliders, Claude hears about it with your next message and offers to replace it. Once per model, and nothing changes without your yes.
