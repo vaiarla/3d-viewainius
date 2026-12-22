@@ -71,7 +71,7 @@ A dropped picture or PDF has no scale: it is shown 10 m wide as a guess. Never b
 
 ```js
 export default async function build(ctx) {
-  const { THREE, kit, params, layer, label, dim, view, info, place, loadGLB, underlay, onFrame, url, warn,
+  const { THREE, kit, params, layer, label, dim, view, info, place, loadGLB, underlay, hinge, slide, onFrame, url, warn,
           toggle, choice, slider, clipping } = ctx;
   const { V, M, box, bb, pipe, run, disc, dome, tex, face, bake } = kit;
   const g = layer('main', 'Body');                    // a group the user can show/hide; 'dims' is the dimension layer
@@ -96,12 +96,26 @@ export default async function build(ctx) {
   choice('mode', 'Mode', [['summer', 'Summer'], ['winter', 'Winter']], 'summer', v => {});   // fn runs after the build
   slider('cut', 'Section', { min: -13, max: 89, step: 0.5, value: 89 }, v => {});
   slider('span', 'Section', { min: -13, max: 89, range: true }, ([lo, hi]) => {});   // two handles
+  // parts that move: the user opens them with the mouse. Draw the part SHUT, in a group of its own (leaf, handle, glass together)
+  const leaf = new THREE.Group(); g.add(leaf); bb(0, 0.01, -0.04, 0.9, 2.1, 0, M('#a87b4f'), leaf);
+  hinge('front-door', 'Front door', leaf, { at: [0, 0, 0], axis: 'y', open: 90 });   // at: a point on the hinge line; open: degrees, minus = the other way
+  slide('drawer-1', 'Drawer 1', drawer, { axis: 'z', open: 0.4 });                    // open: metres along the axis, minus = the other way
   clipping(true);                                     // allow section planes on materials
   // any text may be { en: '..', lv: '..' }: the app shows a language switch. ctx.root is the model's top group.
   // also: setLayer(key, on), layerVisible(key), lang (current language), tr(text) (text in that language)
   // bake(g) merges a group's meshes for speed once it is finished; picking still finds the source lines.
 }
 ```
+
+## Doors, drawers, lids: parts that move
+
+When you draw a door, drawer, lid, hatch or flap, make it move with `hinge` or `slide`; the app cannot guess it. The app puts a round symbol on it, and the user opens it with a click, a drag or O.
+
+- `at` and `axis` are in the coordinates of the part's parent group, the same ones you draw it in. `axis` is `'x'`, `'y'`, `'z'` or a direction. A positive angle turns counter-clockwise when the axis points at you: about y, a leaf that runs along +x from its hinge swings to −z, so use a minus to bring it to the front (+z).
+- `value`: how far it stands open at the start (0, shut, if left out). Position, size and `size_m` are always those of the shut model.
+- The part must stay a separate group: `bake(leaf)` is fine, `bake()` of a group around it merges it away (a warning says so). Do not move the same object in `onFrame`.
+- A part of an imported file: `const f = await loadGLB(..); hinge('door', 'Door', f.getObjectByName('Leaf'), { at: [..] })`, with `at` and `axis` in the model's coordinates. If the leaf is not a separate object in the file, say so: it cannot open.
+- Keys: in a loop, or in an item that is placed twice, the app adds a number. `status` lists them under `moving`. `set_control` opens one for a screenshot: `true`, `false`, or degrees / metres. Shut it again afterwards.
 
 ## Imports
 

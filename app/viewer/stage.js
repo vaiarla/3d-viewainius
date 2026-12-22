@@ -5,6 +5,7 @@ import { makeKit } from './kit.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';   // github.com/gkjohnson/three-mesh-bvh (MIT)
 import { createNavigation } from './navigation.js';
 import { createLook } from './look.js';
+import { between, createHandles } from './moving.js';
 import CameraControls from 'camera-controls';   // github.com/yomotsu/camera-controls (MIT)
 CameraControls.install({ THREE });
 
@@ -81,10 +82,25 @@ export function createStage(el, { base = '/ws/' } = {}) {
 
   async function build(dir) {
     const stamp = Date.now(), t0 = performance.now();
-    const m = { dir, root: new THREE.Group(), layers: new Map(), views: [], controls: [], info: {}, frames: [], warnings: [], items: [], loaded: [], langs: new Set(), clipping: false };
+    const m = { dir, root: new THREE.Group(), layers: new Map(), views: [], controls: [], moves: [], info: {}, frames: [], warnings: [], items: [], loaded: [], langs: new Set(), clipping: false };
     trackSources(true);
     try { await buildInto(m, m.root, dir, stamp, { top: true, params: {} }); } finally { trackSources(false); }
+    settleMoves(m);
     m.ms = Math.round(performance.now() - t0); return m;
+  }
+
+  // the parts that move, once everything is built: leave out what cannot move, and bring a part of an imported file from the
+  // model's coordinates (what the user and Claude see) to its own
+  function settleMoves(m) {
+    if (!m.moves.length) return; m.root.updateMatrixWorld(true);
+    m.moves = m.moves.filter(mv => {
+      const solid = o => { let n = 0; o.traverse(x => { if (x.isMesh) n++; }); return n; }, inModel = o => { for (; o; o = o.parent) if (o === m.root) return true; return false; };
+      if (!mv.objects.every(o => o.parent && inModel(o)) || !mv.objects.some(solid)) { mv.objects.forEach(o => delete o.userData.move); m.warnings.push(`${mv.from}: ${mv.kind}('${mv.key}') has nothing to move: the part is not in the model, or bake() merged it into its group`); return false; }
+      const parent = mv.objects[0].parent; let file = false; for (let p = mv.objects[0]; p; p = p.parent) if (p.userData.file) file = true;
+      if (file) { const c = parent.matrixWorld.clone().invert().multiply(mv.root.matrixWorld); mv.at.applyMatrix4(c); const a = mv.axis.applyMatrix3(new THREE.Matrix3().setFromMatrix4(c));
+        if (mv.kind === 'hinge') { a.normalize(); if (c.determinant() < 0) mv.dir *= -1; } }   // a slide keeps the length: one metre in the model may be 1000 in the file
+      return true; });
+    for (const mv of m.moves) if (m.controls.some(c => c.key === mv.key)) m.warnings.push(`${mv.from}: ${mv.kind}('${mv.key}') has the key of a control; give it another one`);
   }
 
   async function buildInto(m, root, dir, stamp, { top, params, labels = top }) {
@@ -120,6 +136,14 @@ export function createStage(el, { base = '/ws/' } = {}) {
     const control = c => { if (!top) return { get: () => c.value, set: () => {} };
       text(c.name); (c.options || []).forEach(o => text(o[1])); m.controls.push(c);
       return { get: () => c.value, set: v => setControl(c.key, v) }; };
+    const mover = (kind, key, name, object, { at = [0, 0, 0], axis = kind === 'hinge' ? 'y' : 'z', open = kind === 'hinge' ? 90 : 0.4, value = 0 } = {}) => {
+      const objects = [object].flat(), a = typeof axis === 'string' ? new THREE.Vector3(...['x', 'y', 'z'].map(k => +(k === axis))) : new THREE.Vector3(...axis);
+      if (!key || !objects.length || !objects.every(o => o?.isObject3D)) throw new Error(`${kind}(key, name, part, options): the part must be a mesh or a group`);
+      if (!(a.length() > 0) || !(Math.abs(open) > 0) || !at.every(Number.isFinite)) throw new Error(`${kind}('${key}'): check at, axis and open`);
+      const base = top ? key : `${dir.split('/').pop()}-${key}`; let k = base; for (let n = 2; m.moves.some(x => x.key === k); n++) k = `${base}-${n}`;   // the same door in a loop, or an item placed twice
+      const mv = { kind, key: k, name: text(name) || key, objects, at: new THREE.Vector3(...at), axis: a.normalize(), max: Math.abs(open), dir: Math.sign(open), root, from: dir };
+      mv.value = mv.home = between(mv, value); objects.forEach(o => { o.userData.move = k; }); m.moves.push(mv);
+    };
     const ctx = {
       THREE, kit, params, layer, label, dim, tr,
       root,   // the model's own group, for parts that belong to no layer (e.g. a roof that lifts)
@@ -131,6 +155,9 @@ export function createStage(el, { base = '/ws/' } = {}) {
       choice: (key, name, options, value, fn) => control({ type: 'choice', key, name, options, value: value ?? options[0][0], fn }),
       slider: (key, name, { min = 0, max = 1, step = 0.1, value, range = false, format } = {}, fn) =>   // range: two handles, value [low, high]
         control({ type: 'slider', key, name, min, max, step, range, value: value ?? (range ? [min, max] : min), format, fn }),
+      // parts that move: the viewer draws a symbol and a handle on them. at, axis: in the coordinates of the part's parent group
+      hinge: (key, name, part, o) => mover('hinge', key, name, part, o),   // open: degrees, minus is the other way
+      slide: (key, name, part, o) => mover('slide', key, name, part, o),   // open: metres along axis
       setLayer: (key, on) => { setLayer(key, on, m); const L = m.layers.get(key); if (L) L.setByModel = true; hooks.changed?.(); },   // m: the model being built, not the one on screen (BUG-011)
       layerVisible: key => m.layers.get(key)?.visible ?? false,
       clipping: (on = true) => { m.clipping = on; },   // allow material.clippingPlanes (section cuts)
@@ -224,7 +251,9 @@ export function createStage(el, { base = '/ws/' } = {}) {
       next.layers.forEach((L, k) => { const o = old.layers.get(k); if (o && !L.setByModel) {   // the model's own setLayer() wins over the carried state
          L.visible = o.visible; L.groups.forEach(g => g.visible = o.visible); } });
       next.controls.forEach(c => { const o = old.controls.find(x => x.key === c.key && x.type === c.type); if (o) c.value = o.value; });
+      for (const mv of next.moves) { const o = old.moves.find(x => x.key === mv.key && x.kind === mv.kind); if (o && o.value !== o.home) mv.value = between(mv, going.get(o.key)?.to ?? o.value); }   // a door left open stays open
     }
+    going.clear();
     // control callbacks run before the swap: if one throws, the last good model stays on screen
     try { for (const c of next.controls) await c.fn?.(c.value); } catch (e) { dispose(next.root); throw e; }
     if (old && !keepCamera) { look.setCut(null); look.setApart(0); look.showAll(); }   // another model: the cut was made for the old one
@@ -251,7 +280,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   }
   // the whole model, seen from a direction ([x, y, z], from the model to the eye); no direction: from where the camera is now
   function lookFrom(d) {
-    if (!model) return; const v = defaultView(look.box()), c = new THREE.Vector3(...v.target), far = c.distanceTo(new THREE.Vector3(...v.pos));
+    if (!model) return; const v = defaultView(look.reach()), c = new THREE.Vector3(...v.target), far = c.distanceTo(new THREE.Vector3(...v.pos));
     const dir = d ? new THREE.Vector3(...d) : ctl.getPosition(new THREE.Vector3()).sub(ctl.getTarget(new THREE.Vector3()));
     fly(c.clone().addScaledVector(dir.normalize(), far).toArray(), v.target);
   }
@@ -271,7 +300,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   function setLayer(key, on, mdl = model) { const L = mdl?.layers.get(key); if (!L) return; const set = () => { L.visible = on; L.groups.forEach(g => g.visible = on); }; if (mdl === model) look.around(set); else set(); dirty = true; }
   function setLabels(on) { labelsOn = on; dirty = true; }
   async function setControl(key, value) {
-    const c = model?.controls.find(c => c.key === key); if (!c) return;
+    const c = model?.controls.find(c => c.key === key); if (!c) return setMove(key, value, { glide: false });   // a door or a drawer: true, false, or how far
     c.value = c.type === 'slider' ? (c.range ? String(value).split(',').map(Number).sort((a, b) => a - b) : +value) : c.type === 'toggle' ? !!value : value;
     look.renew(); look.strip(); try { await c.fn?.(c.value); } finally { look.renew(); look.dress(); }   // the model changes its own materials and parts, not ours
     dirty = true; hooks.changed?.();
@@ -287,7 +316,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       size_m: { x: r(sz.x), y: r(sz.y), z: r(sz.z) }, min: b.min.toArray().map(r), max: b.max.toArray().map(r),
       layers: [...model.layers.values()].map(L => L.key), views: model.views.map(v => v.key),
       controls: Object.fromEntries(model.controls.map(c => [c.key, c.value])), lang,
-      items: [...new Set(model.items)], loaded: [...new Set(model.loaded)], warnings, camera: getCamera(), ...(look.cut ? { section: look.cut } : {}), ...(look.apart ? { exploded: look.apart } : {}), ...(look.hiding ? { parts_hidden: true } : {}) };
+      items: [...new Set(model.items)], loaded: [...new Set(model.loaded)], warnings, camera: getCamera(), ...(model.moves.length ? { moving: Object.fromEntries(model.moves.map(mv => [mv.key, { now: r(mv.value), open: mv.max, unit: mv.kind === 'hinge' ? 'degrees' : 'metres' }])) } : {}), ...(look.cut ? { section: look.cut } : {}), ...(look.apart ? { exploded: look.apart } : {}), ...(look.hiding ? { parts_hidden: true } : {}) };
   }
 
   // ---------- turning: a drag that starts on the model turns around the spot under the mouse ----------
@@ -321,20 +350,30 @@ export function createStage(el, { base = '/ws/' } = {}) {
   function hitAt(clientX, clientY, whole = false) {
     if (!model) return null;
     aim(clientX, clientY);
-    const hits = ray.intersectObject(model.root, true).filter(h => {
-      if (!(h.object.isMesh) || h.object.material?.visible === false) return false;
-      for (let p = h.object; p; p = p.parent) { if (!p.visible || p.name === 'dims') return false; }
-      const mats = Array.isArray(h.object.material) ? h.object.material : [h.object.material];
-      if (mats.some(mt => mt.transparent && mt.opacity < 0.3)) return false;   // see through glass
-      const planes = R.localClippingEnabled ? mats.flatMap(mt => mt.clippingPlanes || []) : [];
-      return planes.every(pl => (whole && pl === look.plane) || pl.distanceToPoint(h.point) >= 0);
-    });
+    const hits = ray.intersectObject(model.root, true).filter(h => solidHit(h, whole));
     const face = !whole && look.capHit(ray.ray); if (face && (!hits[0] || face.distance < hits[0].distance)) return face;
     return hits[0] || null;
   }
+  function solidHit(h, whole) {
+    if (!(h.object.isMesh) || h.object.material?.visible === false) return false;
+    for (let p = h.object; p; p = p.parent) { if (!p.visible || p.name === 'dims') return false; }
+    const mats = Array.isArray(h.object.material) ? h.object.material : [h.object.material];
+    if (mats.some(mt => mt.transparent && mt.opacity < 0.3)) return false;   // see through glass
+    const planes = R.localClippingEnabled ? mats.flatMap(mt => mt.clippingPlanes || []) : [];
+    return planes.every(pl => (whole && pl === look.plane) || pl.distanceToPoint(h.point) >= 0);
+  }
+  // something else is between the camera and a point on a moving part
+  const sight = new THREE.Raycaster();
+  function blocked(p, mv) {
+    const d = p.clone().sub(cam.position), far = d.length(); sight.set(cam.position, d.normalize()); sight.far = far - mv.box.getSize(new THREE.Vector3()).length() * 0.04;
+    return sight.intersectObject(model.root, true).some(h => solidHit(h) && moveAt(h.object) !== mv);
+  }
+  const moveAt = o => { for (; o; o = o.parent) if (o.userData.move) { const mv = model.moves.find(m => m.objects.includes(o)); if (mv) return mv; } return null; };
+  // a point on the screen, where it is in the model with every door shut and no part pulled away
+  const realPoint = (o, v) => { const mx = look.rest(o); return mx ? v.clone().applyMatrix4(o.matrixWorld.clone().invert()).applyMatrix4(mx) : v.clone(); };
   // the point under the mouse for a measurement: a corner of the surface when one is within 12 pixels
   function snapPoint(clientX, clientY, whole = false) {
-    const h = hitAt(clientX, clientY, whole); if (!h) return null; const out = v => Object.assign(v.toArray(), { real: v.clone().sub(look.pulled(look.partOf(h.object))).toArray() });   // real: where it is in the assembled model
+    const h = hitAt(clientX, clientY, whole); if (!h) return null; const out = v => Object.assign(v.toArray(), { real: realPoint(h.object, v).toArray() });   // real: where it is in the assembled model
     if (!h.face) return out(h.point);
     const rc = R.domElement.getBoundingClientRect(), o = h.object, p = o.geometry.attributes.position, mx = o.matrixWorld.clone(), s = new THREE.Vector3(); let best = h.point, near = 12;
     if (o.isInstancedMesh) { const m = new THREE.Matrix4(); o.getMatrixAt(h.instanceId, m); mx.multiply(m); }
@@ -380,35 +419,60 @@ export function createStage(el, { base = '/ws/' } = {}) {
     const h = hitAt(clientX, clientY); if (!h) return null;
     const o = h.object, r = n => Math.round(n * 1000) / 1000;
     // where it was made: per triangle range for baked meshes, else per mesh
-    let src = o.userData.src, box = new THREE.Box3();
+    let src = o.userData.src, box = new THREE.Box3(), own = null;   // own: the box in the mesh's own coordinates
     const ranges = o.userData.srcRanges;
     if (ranges && h.faceIndex != null) {
       const k = ranges.findIndex((x, i) => h.faceIndex >= x[0] && (i === ranges.length - 1 || h.faceIndex < ranges[i + 1][0]));
       if (k >= 0) { src = ranges[k][1] || src; const a = ranges[k][0], b = k + 1 < ranges.length ? ranges[k + 1][0] : o.geometry.attributes.position.count / 3;
-        const p = o.geometry.attributes.position, v = new THREE.Vector3(); for (let i = a * 3; i < b * 3; i++) box.expandByPoint(v.fromBufferAttribute(p, i)); box.applyMatrix4(o.matrixWorld); }
+        const p = o.geometry.attributes.position, v = new THREE.Vector3(); for (let i = a * 3; i < b * 3; i++) box.expandByPoint(v.fromBufferAttribute(p, i)); own = box.clone(); box.applyMatrix4(o.matrixWorld); }
     } else if (o.isInstancedMesh && h.instanceId != null) {
       o.geometry.computeBoundingBox(); const mx = new THREE.Matrix4(); o.getMatrixAt(h.instanceId, mx);
-      box.copy(o.geometry.boundingBox).applyMatrix4(mx).applyMatrix4(o.matrixWorld);
+      own = o.geometry.boundingBox.clone().applyMatrix4(mx); box.copy(own).applyMatrix4(o.matrixWorld);
     } else box.setFromObject(o);
     let layerKey = null, item = null; const chain = [];
     for (let p = o; p && p !== model.root; p = p.parent) { if (p.userData.layer && !layerKey) layerKey = p.userData.layer; if (p.userData.item && !item) item = p.userData.item; if (p.name) chain.unshift(p.name); }
     const mt = Array.isArray(o.material) ? o.material[h.face?.materialIndex ?? 0] : o.material;
     const n = h.face ? h.face.normal.clone().transformDirection(o.matrixWorld) : null;
-    const bs = box.getSize(new THREE.Vector3());
-    // an exploded part is told and measured where it belongs; _box is where it is on the screen
-    const part = look.partOf(o), off = look.pulled(part); h.point.sub(off); const real = box.clone().translate(off.clone().negate());
-    return { _part: part, _merged: part?.merged && !item, src, layer: layerKey, item, path: chain.join(' / '), instance: o.isInstancedMesh ? h.instanceId : undefined,
+    // an exploded part or an open door is told and measured where it belongs; _box is where it is on the screen
+    const part = look.partOf(o), rest = look.rest(o), mv = moveAt(o); h.point.copy(realPoint(o, h.point)); if (rest && !own) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); own = o.geometry.boundingBox; }
+    const real = rest ? own.clone().applyMatrix4(rest) : box, bs = real.getSize(new THREE.Vector3());
+    return { _part: part, _merged: part?.merged && !item && !mv, _move: mv?.key, src, layer: layerKey, item, path: chain.join(' / '), instance: o.isInstancedMesh ? h.instanceId : undefined,
       point: h.point.toArray().map(r), normal: n?.toArray().map(r), color: mt?.color ? '#' + mt.color.getHexString() : null,
       box: { min: real.min.toArray().map(r), max: real.max.toArray().map(r), size: bs.toArray().map(r) }, _box: box };
   }
+  const holdMark = g => { const mv = model?.moves.find(m => m.key === g.userData.move); if (mv) g.matrix.copy(look.frame(mv)); g.matrixWorldNeedsUpdate = true; };
   function mark(sel, add) {
     if (!add) clearSelection();
-    if (sel?._box) { const h = new THREE.Box3Helper(sel._box.clone().expandByScalar(size * 0.002), new THREE.Color('#ff2d55')); h.material.depthTest = false; h.renderOrder = 999; marks.add(h);
-      const f = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ff2d55', transparent: true, opacity: 0.18, depthTest: false }));   // tinted fill so it reads at any size
-      sel._box.getCenter(f.position); sel._box.getSize(f.scale).addScalar(size * 0.004); f.renderOrder = 998; marks.add(f); }
+    const mv = sel?._move && model.moves.find(m => m.key === sel._move);
+    if (mv) { const g = new THREE.Group(); g.matrixAutoUpdate = false; g.userData.move = mv.key; marks.add(g); outline(mv.box, g); holdMark(g); }   // the outline goes along with the door
+    else if (sel?._box) outline(sel._box, marks);
     dirty = true;
   }
-  function clearSelection() { marks.children.slice().forEach(h => { marks.remove(h); h.geometry.dispose(); h.material.dispose(); }); dirty = true; }
+  function outline(box, to) {
+    const h = new THREE.Box3Helper(box.clone().expandByScalar(size * 0.002), new THREE.Color('#ff2d55')); h.material.depthTest = false; h.renderOrder = 999; to.add(h);
+      const f = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ff2d55', transparent: true, opacity: 0.18, depthTest: false }));   // tinted fill so it reads at any size
+      box.getCenter(f.position); box.getSize(f.scale).addScalar(size * 0.004); f.renderOrder = 998; to.add(f);
+  }
+  function clearSelection() { marks.children.slice().forEach(h => { marks.remove(h); h.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); }); dirty = true; }
+
+  // ---------- doors, lids and drawers ----------
+  const going = new Map();   // key -> { mv, from, to, t0 }: parts on their way
+  const handles = createHandles({ THREE, el, canvas: R.domElement, cam, look, getModel: () => model, blocked, tr, flip,
+    set: (key, v) => setMove(key, v, { glide: false, drag: true }), done: key => { hooks.moved?.(key, true); hooks.changed?.(); } });
+  const placeMoves = () => { look.repose(); marks.children.forEach(g => { if (g.userData.move) holdMark(g); }); dirty = true; };
+  // value: true (open), false (shut), or degrees / metres. drag: more is to come
+  function setMove(key, value, { glide = true, drag = false } = {}) {
+    const mv = model?.moves.find(m => m.key === key), to = value === true ? mv?.max : value === false ? 0 : +value; if (!mv || !Number.isFinite(to)) return;
+    hooks.flown?.(); going.delete(key);
+    if (glide && !matchMedia('(prefers-reduced-motion: reduce)').matches) { going.set(key, { mv, from: mv.value, to: between(mv, to), t0: performance.now() }); return; }
+    mv.value = between(mv, to); placeMoves(); hooks.moved?.(key, !drag); if (!drag) hooks.changed?.();
+  }
+  function flip(key) { const mv = model?.moves.find(m => m.key === key); if (mv) setMove(key, (going.get(key)?.to ?? mv.value) <= mv.max / 2); }
+  function resetMoves() { model?.moves.forEach(mv => { if (mv.value !== mv.home || going.has(mv.key)) setMove(mv.key, mv.home); }); }
+  function glideMoves(now) {
+    const ended = []; for (const [key, g] of going) { const k = Math.min(1, Math.max(0, now - g.t0) / 450); g.mv.value = g.from + (g.to - g.from) * (1 - (1 - k) ** 3); if (k === 1) { g.mv.value = g.to; ended.push(key); } }
+    const keys = [...going.keys()]; ended.forEach(k => going.delete(k)); placeMoves(); keys.forEach(k => hooks.moved?.(k, ended.includes(k))); if (ended.length) hooks.changed?.();
+  }
 
   // ---------- picture of the stage, labels included (for thumbnails and for Claude Code) ----------
   // a picture of a named view as the user would see it (roof lifted etc.), then everything is put back
@@ -469,7 +533,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       let vis = !look.apart && (labelsOn || o.userData.style === 'dm'); for (let p = o.parent; p && vis; p = p.parent) if (!p.visible) vis = false;
       if (vis && o.userData.when) { try { vis = !!o.userData.when(); } catch { vis = false; } }
       o.visible = vis; });
-    R.render(scene, cam); look.after(); turnGrip(); LR.render(scene, cam);
+    R.render(scene, cam); look.after(); turnGrip(); LR.render(scene, cam); handles.update();
   }
   const resize = () => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; R.setSize(w, h); LR.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; };
   new ResizeObserver(resize).observe(el); resize();
@@ -479,14 +543,17 @@ export function createStage(el, { base = '/ws/' } = {}) {
     if (ctl.update(dt)) dirty = true;
     if (model?.frames.length && !look.apart) {   // an exploded model stands still: a turning part would carry its offset round
       model.frames = model.frames.filter(f => { try { f(dt, now / 1000); return true; } catch (e) { hooks.frameError?.(e); return false; } }); dirty = true; }
+    if (going.size) glideMoves(now);
     if (dirty) { dirty = false; render(); }
+    handles.check();
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
 
-  return { load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, look, setApart, setPose, boxOf, setShown, flyTo, setCut, setSee(on) { look.setSee(on); dirty = true; }, setEdges(on) { look.setEdges(on); dirty = true; }, setGrid(on) { gridOn = on; if (grid) grid.visible = on; dirty = true; }, get gridOn() { return gridOn; }, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
+  return { setMove, flip, resetMoves, move: key => model?.moves.find(m => m.key === key), handles: { get symbols() { return handles.symbols; }, set symbols(v) { handles.symbols = v; dirty = true; }, state(key, busy) { handles.state(key, busy); dirty = true; } },
+    load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, look, setApart, setPose, boxOf, setShown, flyTo, setCut, setSee(on) { look.setSee(on); dirty = true; }, setEdges(on) { look.setEdges(on); dirty = true; }, setGrid(on) { gridOn = on; if (grid) grid.visible = on; dirty = true; }, get gridOn() { return gridOn; }, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
     get model() { return model; }, get labelsOn() { return labelsOn; }, get lang() { return lang; },
-    set onChanged(f) { hooks.changed = f; }, set onFlown(f) { hooks.flown = f; }, set onApart(f) { hooks.apart = f; }, set onFrameError(f) { hooks.frameError = f; },
+    set onChanged(f) { hooks.changed = f; }, set onFlown(f) { hooks.flown = f; }, set onApart(f) { hooks.apart = f; }, set onMoved(f) { hooks.moved = f; }, set onFrameError(f) { hooks.frameError = f; },
     enableControls(on) { ctl.enabled = on; }, THREE, scene, camera: cam, controls: ctl, renderer: R };
 }
 

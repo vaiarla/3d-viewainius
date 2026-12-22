@@ -45,7 +45,7 @@ export function createNavigation({ ctl, ACTION, el, canvas }) {
     if (e.timeStamp - scroll.at > 150) scroll.wheel = isWheel(e); scroll.at = e.timeStamp;
     const p = PRESETS[preset], swipe = !e.ctrlKey && !scroll.wheel && (e.shiftKey ? p.shiftSwipe : p.swipe);
     ctl.mouseButtons.wheel = ACT[swipe || 'zoom'];
-    if (!e.ctrlKey && (e.target === canvas || !e.target.closest?.('.grip'))) return;   // over the arrow of a section cut: pass it on
+    if (!e.ctrlKey && (e.target === canvas || !e.target.closest?.('.grip, .mv'))) return;   // over the arrow of a section cut or the handle of a door: pass it on
     // a pinch arrives as Ctrl + wheel, and camera-controls would change the lens instead of the distance (no view puts
     // that back): send it on as a plain wheel event
     e.preventDefault(); e.stopPropagation(); send(e, e.deltaX, e.deltaY, e.deltaMode);

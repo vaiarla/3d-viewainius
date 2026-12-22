@@ -225,7 +225,7 @@ function contextText(consume) {
   const seenFile = path.join(OUT, 'annotation.seen'); const seen = fs.existsSync(seenFile) ? fs.readFileSync(seenFile, 'utf8') : '';
   if (consume && seen === a.at) return '';
   const fmt = h => { if (!h) return 'nothing (empty space)'; const code = codeLine(h.src);
-    return `${h.src ? path.join(WS, h.src) : 'unknown source'}${code ? `  \`${code}\`` : ''}\n     layer ${h.layer || '-'}${h.item ? `, library item ${h.item}` : ''}${h.instance != null ? `, instance #${h.instance}` : ''}, colour ${h.color}, at [${h.point}] m, part size [${h.size}] m`; };
+    return `${h.src ? path.join(WS, h.src) : 'unknown source'}${code ? `  \`${code}\`` : ''}\n     layer ${h.layer || '-'}${h.item ? `, library item ${h.item}` : ''}${h.instance != null ? `, instance #${h.instance}` : ''}, colour ${h.color}, at [${h.point}] m, part size [${h.size}] m${h.moves ? `\n     belongs to the moving part "${h.moves.name}" (key ${h.moves.key}), now open ${h.moves.now} of ${h.moves.open}; position and size are given for the shut part` : ''}`; };
   const lines = [`[3D Viewainius] The user pointed at parts of ${path.join(WS, a.path)} in the viewer (camera ${JSON.stringify(a.camera)}).`];
   if (a.selected?.length) { lines.push('Selected surfaces:'); a.selected.forEach((h, i) => lines.push(` ${i + 1}. ${fmt(h)}`)); }
   if (a.marks?.length) { lines.push('Drawn on the screen (numbered in the picture):');

@@ -3,6 +3,7 @@
 // The same bar holds the tools that are not for Claude: Measure (M), and Move and Zoom to box in the menu of Select.
 // Every change is saved to workspace/.viewer/annotation.{json,png}; a Claude Code hook passes it on
 // with the next message (see bin/viewer context).
+import { inWords } from './moving.js';
 export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapkin, onClaude, onSettings, onCut, toast }) {
   let pointer = 'select', ends = [], length = '', frame = 0;   // pointer: what the first button does; ends: the measured points
   let mode = null, drawTool = 'arrow', sel = [], shapes = [], drawing = null, cam = null, hidden = false, sent = false;
@@ -34,7 +35,7 @@ export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapki
   // ---------- pointer handling ----------
   const rel = e => { const r = stageEl.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   let down = null;
-  stageEl.addEventListener('pointerdown', e => { if (e.button !== 0 || e.target.closest('.float')) return; down = { x: e.clientX, y: e.clientY };
+  stageEl.addEventListener('pointerdown', e => { if (e.button !== 0 || !e.isTrusted || e.target.closest('.float, .mv')) { down = null; return; } down = { x: e.clientX, y: e.clientY };
     if (mode === 'draw' || mode === 'box') { e.preventDefault(); cv.setPointerCapture(e.pointerId); const p = rel(e), tool = mode === 'box' ? 'box' : drawTool; drawing = { type: tool, pts: tool === 'pen' ? [p] : [p, p] }; } }, true);
   cv.addEventListener('pointermove', e => { if (!drawing) return; const p = rel(e); if (drawing.type === 'pen') drawing.pts.push(p); else drawing.pts[1] = p; draw(); });
   cv.addEventListener('pointerup', () => { if (!drawing) return; const d = drawing; drawing = null;
@@ -50,6 +51,8 @@ export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapki
     if (!hit) { if (!e.shiftKey) { sel = []; stage.clearSelection(); changed(); } return; }
     if (!e.shiftKey) sel = []; sel.push(hit); stage.mark(hit, e.shiftKey); changed();
   });
+  const free = () => !mode || mode === 'select' || mode === 'move';   // no other tool has the mouse
+  stageEl.addEventListener('dblclick', e => { if (!free() || e.target.closest('.float, .mv')) return; const h = stage.pick(e.clientX, e.clientY); if (h?._move) stage.flip(h._move); });
   // ---------- measure: two clicks, a line that stays on the model; a third click starts again ----------
   const metres = v => v >= 1 ? v.toFixed(3) + ' m' : (v * 1000).toFixed(v < 0.01 ? 1 : 0) + ' mm';
   function measure(e) {
@@ -74,7 +77,10 @@ export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapki
     if (mode === 'select' || mode === 'move') pointer = mode;
     stageEl.style.cursor = mode === 'move' ? 'grab' : mode && mode !== 'draw' ? 'crosshair' : ''; if (mode === 'draw' && hidden && cam) restore(); render(); }
   // ---------- the selected parts: hide, show alone, zoom to ----------
+  const movers = () => [...new Set(sel.map(h => h._move).filter(k => k && stage.move(k)))];
   function parts(what) {
+    if (what === 'open') { const m = movers(); if (!m.length) return toast(stage.model?.moves.length ? 'Select a door or drawer first, or click its round symbol' : 'Nothing in this model opens yet. Ask Claude, for example: make the doors open', 4500);
+      const open = !stage.look.opened(stage.move(m[0])); return m.forEach(k => stage.setMove(k, open)); }
     if (what === 'only' && stage.look.only) return stage.setShown('all');   // I again: everything back
     const p = [...new Set(sel.map(h => h._part).filter(Boolean))];
     if (!p.length) return toast('Select a part first: press S and click it', 3000);
@@ -89,6 +95,7 @@ export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapki
   function clear() { sel = []; shapes = []; cam = null; hidden = false; stage.clearSelection(); draw(); changed(true); }
 
   // ---------- what Claude Code gets ----------
+  const moveText = key => { const mv = key && stage.move(key); return mv ? { key, name: stage.tr(mv.name), now: inWords(mv), open: inWords(mv, mv.max) } : undefined; };
   let timer = null;
   function changed(cleared) { sent = false; render(); clearTimeout(timer); timer = setTimeout(() => save(cleared), 300); }
   async function save(cleared) {
@@ -96,7 +103,7 @@ export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapki
     // what the drawings point at: arrow tip (and where both ends of an arrow or a pen stroke land, so either can measure a length),
     // circle centre and a grid inside it, points along a pen stroke
     const r = stageEl.getBoundingClientRect(), at = ([x, y]) => stage.pick(r.left + x, r.top + y);
-    const strip = h => h && { src: h.src, layer: h.layer, item: h.item, point: h.point, color: h.color, size: h.box.size, instance: h.instance };
+    const strip = h => h && { src: h.src, layer: h.layer, item: h.item, point: h.point, color: h.color, size: h.box.size, instance: h.instance, moves: moveText(h._move) };
     const userCam = stage.getCamera(), pose = stage.look.pose; if (cam && hidden) { stage.setCamera(cam); if (stage.look.kept) stage.setPose(stage.look.kept, true); }   // pick from the camera, and with the parts, the marks were drawn with
     const marks = shapes.map(s => {
       let hits = [], span = null;
@@ -129,8 +136,14 @@ export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapki
     bar.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', mode === b.dataset.m));
     if (n + d) count.textContent = n + d; count.classList.toggle('on', n + d > 0); count.classList.toggle('sent', sent);
     go.title = (n + d ? `${[n && `${n} selected`, d && `${d} drawn`].filter(Boolean).join(', ')}: ${sent ? 'Claude has seen this' : 'Claude sees this with your next message'}. ` : '') + 'Jump to Claude Code, the window where you type what you want. Starts it if it is not open.';
-    fillTray(n, d);
+    fillTray(n, d); fillMove(); stage.handles.state(movers().pop() || null, !free());
   }
+  // how far the selected door is open: only these two change while it moves
+  function fillMove() {
+    const mv = stage.move(movers()[0]), out = tray.querySelector('output'), b = tray.querySelector('[data-w=open]'); if (!mv || !b) return;
+    if (out) out.textContent = inWords(mv); b.textContent = stage.look.opened(mv) ? 'Close' : 'Open';
+  }
+  stage.onMoved = (key, settled) => { fillMove(); if (settled && sel.some(h => h._move === key)) changed(); };   // Claude is told how far it is open
   // [the button it belongs to, what is in it]
   function inTray(n, d) {
     const note = t => `<span class="note">${t}</span>`, off = d ? '' : ' disabled', back = hidden && d ? chip('data-a="restore"', 'Back to drawing view') : '';
@@ -138,7 +151,8 @@ export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapki
     if (mode === 'cut') return [pointer, note('Click where to cut')];
     if (mode === 'box') return [pointer, note('Drag a box around what you want to see')];
     if (mode === 'draw') return ['draw', ['arrow', 'circle', 'pen'].map(t => chip(`data-t="${t}"`, t[0].toUpperCase() + t.slice(1), '', drawTool === t)).join('') + '<span class="sep"></span>' + chip('data-a="undo"' + off, 'Undo') + chip('data-a="cleardrawn"' + off, 'Clear')];
-    if (n) return [pointer, note(`<b>${n} selected</b>`) + chip('data-w="hide"', 'Hide', 'Hide (H)') + chip('data-w="only"', stage.look.only ? 'Show all' : 'Isolate', 'Show only this part (I)') + chip('data-w="zoom"', 'Zoom to', 'Zoom to it (Z)') + '<span class="sep"></span>' + back + chip('data-a="clearsel"', 'Clear', d ? 'Takes the selection back; the drawings stay (press D for them)' : '')];
+    const m = movers(), one = n === 1 && m.length && document.createElement('b'); if (one) one.textContent = stage.tr(stage.move(m[0]).name);
+    if (n) return [pointer, note(one ? one.outerHTML + ' <output></output>' : `<b>${n} selected</b>`) + (m.length ? chip('data-w="open"', '', 'Open or close (O)') + '<span class="sep"></span>' : '') + chip('data-w="hide"', 'Hide', 'Hide (H)') + chip('data-w="only"', stage.look.only ? 'Show all' : 'Isolate', 'Show only this part (I)') + chip('data-w="zoom"', 'Zoom to', 'Zoom to it (Z)') + '<span class="sep"></span>' + back + chip('data-a="clearsel"', 'Clear', d ? 'Takes the selection back; the drawings stay (press D for them)' : '')];
     if (d) return ['draw', note(`<b>${d} drawn</b>`) + back + chip('data-a="cleardrawn"', 'Clear')];
     return mode === 'select' ? [pointer, note('Click a part. Shift + click adds one.')] : [];
   }
@@ -179,7 +193,7 @@ export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapki
   render();
 
   return {
-    key(e) { if (e.key === 's' || e.key === 'v') setMode('select'); if (e.key === 'm') setMode('measure'); if (e.key === 'd') setMode('draw'); const w = { h: 'hide', i: 'only', z: 'zoom' }[e.key]; if (w) { parts(w); render(); } if (e.key === 'Escape') { if (mode) setMode(mode); else clear(); } },
+    key(e) { if (e.key === 's' || e.key === 'v') setMode('select'); if (e.key === 'm') setMode('measure'); if (e.key === 'd') setMode('draw'); const w = { h: 'hide', i: 'only', z: 'zoom', o: 'open' }[e.key]; if (w) { parts(w); render(); } if (e.key === 'Escape') { if (mode) setMode(mode); else clear(); } },
     unmeasure() { if (ends.length) { unmeasure(); render(); } },   // the model was rebuilt: the points may be somewhere else now
     moveCut() { if (mode !== 'cut') setMode('cut'); },
     clear, consumed() { sent = true; render(); },

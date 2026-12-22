@@ -1,6 +1,6 @@
 // Sample apartment: an invented two-bedroom flat (open kitchen, dining and living room, two bedrooms, bathroom, ensuite, hall).
 // Not a real building. Laid out on a plan grid in metres: x runs east, s runs south; the south face of the building is at z = 0.
-export default async function build({ THREE, kit, layer, label, view, info, choice }) {
+export default async function build({ THREE, kit, layer, label, view, info, choice, hinge, slide }) {
   const { M, bb, disc } = kit;
   const H = 2.6, CUT = 1.2, TE = 0.3, TI = 0.1;         // ceiling, where the walls are cut to look inside, outer and inner wall thickness
   const X = x => x - 6, Z = s => s - 9.3;
@@ -35,24 +35,27 @@ export default async function build({ THREE, kit, layer, label, view, info, choi
     for (const o of [...ops].sort((p, q) => p.a - q.a)) {
       seg(at, o.a, 0, H); seg(o.a, o.a + o.w, 2.1, H);                                    // lintel over every opening
       if (o.kind === 'window') { seg(o.a, o.a + o.w, 0, 0.9); seg(o.a, o.a + o.w, 0.9, 2.1, glass, win, winHigh, 0.04); }
-      if (o.kind === 'door') { const sw = o.swing || 1, e = o.hinge === 'end' ? o.a + o.w - 0.04 : o.a;   // the leaf, standing open
-        axis === 'x' ? B(e, c, e + 0.04, c + sw * o.w, 0, 2.0, wood, win) : B(c, e, c + sw * o.w, e + 0.04, 0, 2.0, wood, win); }
+      if (o.kind === 'door') {   // a leaf that opens; swing: to which side (1 = south or east), hinge: at the start or the end of the opening
+        const sw = o.swing || 1, end = o.hinge === 'end', e = end ? o.a + o.w : o.a, far = end ? o.a + 0.07 : o.a + o.w - 0.07, leaf = new THREE.Group(); win.add(leaf);
+        if (axis === 'x') { B(o.a, c - 0.02, o.a + o.w, c + 0.02, 0.03, 2.09, wood, leaf); disc(P(far, c, 1.02), 'z', 0.012, 0.14, steel, leaf); }
+        else { B(c - 0.02, o.a, c + 0.02, o.a + o.w, 0.03, 2.09, wood, leaf); disc(P(c, far, 1.02), 'x', 0.012, 0.14, steel, leaf); }
+        hinge('door', o.name, leaf, { at: axis === 'x' ? P(e, c) : P(c, e), open: 90 * sw * (end ? -1 : 1) * (axis === 'x' ? -1 : 1) }); }
       at = o.a + o.w;
     }
     seg(at, to, 0, H);
   };
   const E = TE / 2, I = TI / 2;
   run('x', -E, -TE, 12 + TE, TE, outerM, [{ a: 1.3, w: 2.0, kind: 'window' }, { a: 5.5, w: 0.7, kind: 'window' }, { a: 8.8, w: 1.8, kind: 'window' }]);   // north
-  run('z', 12 + E, 0, 5.1 + TE, TE, outerM, [{ a: 4.0, w: 0.95, kind: 'door', swing: -1 }]);     // east, with the front door
+  run('z', 12 + E, 0, 5.1 + TE, TE, outerM, [{ a: 4.0, w: 0.95, kind: 'door', swing: -1, name: 'Front door' }]);     // east, with the front door
   run('x', 5.1 + E, 9.6 + TE, 12, TE, outerM);                                                   // the step in the outline
   run('z', 9.6 + E, 5.1, 9 + TE, TE, outerM);                                                    // east side of bedroom 2
   run('x', 9 + E, -TE, 9.6, TE, outerM, [{ a: 1.0, w: 2.6, kind: 'window' }, { a: 6.2, w: 2.0, kind: 'window' }]);   // south
   run('z', -E, 0, 9, TE, outerM);                                                                // west (party wall)
   run('z', 4.6 + I, 0, 9, TI, wallM, [{ a: 3.9, w: 1.1, kind: 'gap' }]);                         // living side, open to the hall
   run('x', 1.75, 4.7, 7.25, TI, wallM);                                                          // ensuite | bathroom
-  run('z', 7.3 - I, 0, 3.8, TI, wallM, [{ a: 0.45, w: 0.75, kind: 'door', swing: 1 }]);          // wet rooms | master, ensuite door
-  run('x', 3.8 + I, 4.7, 12, TI, wallM, [{ a: 5.5, w: 0.8, kind: 'door', swing: -1 }, { a: 8.0, w: 0.9, kind: 'door', swing: -1 }]);   // hall north
-  run('x', 5.1 - I, 4.7, 9.6, TI, wallM, [{ a: 7.5, w: 0.9, kind: 'door', swing: 1, hinge: 'end' }]);   // hall south
+  run('z', 7.3 - I, 0, 3.8, TI, wallM, [{ a: 0.45, w: 0.75, kind: 'door', swing: 1, name: 'Ensuite door' }]);          // wet rooms | master, ensuite door
+  run('x', 3.8 + I, 4.7, 12, TI, wallM, [{ a: 5.5, w: 0.8, kind: 'door', swing: -1, name: 'Bathroom door' }, { a: 8.0, w: 0.9, kind: 'door', swing: -1, name: 'Master bedroom door' }]);   // hall north
+  run('x', 5.1 - I, 4.7, 9.6, TI, wallM, [{ a: 7.5, w: 0.9, kind: 'door', swing: 1, hinge: 'end', name: 'Bedroom 2 door' }]);   // hall south
 
   // ---------- furniture ----------
   const f = layer('furniture', 'Furniture'), k = layer('kitchen', 'Kitchen and bathrooms');
@@ -73,7 +76,9 @@ export default async function build({ THREE, kit, layer, label, view, info, choi
   B(0, 0.1, 0.62, 3.1, 0, 0.9, white, k); B(0, 0.1, 0.64, 3.1, 0.9, 0.94, wood, k);            // base units and worktop on the west wall
   B(0.12, 1.2, 0.52, 1.8, 0.945, 0.95, steel, k); disc(P(0.1, 1.5, 1.05), 'y', 0.012, 0.22, steel, k);   // sink and tap
   B(0, 0.1, 0.35, 3.1, 1.5, 2.2, white, k);                                                    // wall cupboards
-  B(4.0, 0.1, 4.6, 2.2, 0, 2.2, white, k); B(4.0, 2.2, 4.6, 2.9, 0, 1.9, steel, k);            // tall units and the fridge on the east wall
+  B(4.0, 0.1, 4.6, 2.2, 0, 2.2, white, k); B(4.05, 2.2, 4.6, 2.9, 0, 1.9, steel, k);           // tall units and the fridge on the east wall
+  const fridge = new THREE.Group(); k.add(fridge); B(4.0, 2.2, 4.045, 2.9, 0.04, 1.9, steel, fridge); B(3.97, 2.8, 4.0, 2.83, 0.8, 1.4, dark, fridge);
+  hinge('fridge', 'Fridge door', fridge, { at: P(4.0, 2.2), open: -110 });
   B(1.7, 1.2, 3.2, 2.1, 0, 0.9, dark, k); B(1.65, 1.15, 3.25, 2.15, 0.9, 0.94, wood, k);       // island
   B(2.1, 1.38, 2.8, 1.92, 0.94, 0.95, dark, k);                                                // hob
   for (const [a, b] of [[2.28, 1.52], [2.62, 1.52], [2.28, 1.78], [2.62, 1.78]]) disc(P(a, b, 0.953), 'y', 0.09, 0.006, steel, k);
@@ -87,7 +92,14 @@ export default async function build({ THREE, kit, layer, label, view, info, choi
   B(1.5, 7.5, 2.75, 8.3, 0.1, 0.42, fabric, f); B(2.75, 5.8, 3.65, 5.98, 0.42, 0.62, fabric, f);      // chaise and an armrest
   B(2.9, 6.3, 3.4, 6.75, 0.42, 0.56, accent, f); B(2.9, 7.3, 3.4, 7.75, 0.42, 0.56, linen, f);        // cushions
   disc(P(1.75, 6.7, 0.36), 'y', 0.4, 0.04, wood, f, 32); disc(P(1.75, 6.7, 0.17), 'y', 0.05, 0.34, dark, f);   // coffee table
-  B(0, 5.9, 0.42, 8.1, 0, 0.45, wood, f); B(0.02, 6.3, 0.06, 7.7, 0.75, 1.55, dark, f);               // media unit and TV
+  B(0, 5.9, 0.4, 8.1, 0, 0.04, wood, f); B(0, 5.9, 0.4, 8.1, 0.41, 0.45, wood, f); B(0, 5.9, 0.02, 8.1, 0.04, 0.41, wood, f);
+  for (const s of [5.9, 6.62, 7.34, 8.06]) B(0, s, 0.4, s + 0.04, 0.04, 0.41, wood, f);
+  for (let i = 0; i < 3; i++) {   // the drawers of the media unit
+    const s0 = 5.95 + i * 0.72, s1 = s0 + 0.66, d = new THREE.Group(); f.add(d);
+    B(0.4, s0 - 0.02, 0.42, s1 + 0.02, 0.05, 0.4, white, d); B(0.03, s0, 0.4, s1, 0.06, 0.075, linen, d); B(0.03, s0, 0.4, s0 + 0.015, 0.075, 0.3, linen, d); B(0.03, s1 - 0.015, 0.4, s1, 0.075, 0.3, linen, d); B(0.03, s0, 0.045, s1, 0.075, 0.3, linen, d);
+    slide('drawer', `Drawer ${i + 1}`, d, { axis: 'x', open: 0.32 });
+  }
+  B(0.02, 6.3, 0.06, 7.7, 0.75, 1.55, dark, f);               // media unit and TV
   B(4.05, 5.4, 4.6, 8.8, 0, 2.2, white, f); plant(0.4, 8.6); plant(4.25, 3.4);                        // storage wall, plants
   // master bedroom
   bed(10.0, 0.95, 12, 2.75, 'e'); B(11.55, 0.4, 12, 0.85, 0, 0.5, wood, f); B(11.55, 2.85, 12, 3.3, 0, 0.5, wood, f);

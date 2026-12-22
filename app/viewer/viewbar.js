@@ -49,11 +49,11 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
   }
   // which buttons have something switched on; Reset is always there, so the bar keeps its size
   function drawBar() {
-    const k = stage.look, shown = !!(k.see || k.edges || !stage.gridOn);
-    if (!bar.children.length) bar.innerHTML = '<button class="chip" data-reset title="Everything back: parts, cut, display">Reset</button>' +
+    const k = stage.look, shown = !!(k.see || k.edges || !stage.gridOn || !stage.handles.symbols), moved = !!stage.model?.moves.some(mv => mv.value !== mv.home);
+    if (!bar.children.length) bar.innerHTML = '<button class="chip" data-reset title="Everything back: parts, doors, cut, display">Reset</button>' +
       [['views', 'Views', 'Views, view cube, saved views'], ['explode', 'Explode', 'Pull the parts apart (Shift + E)'], ['section', 'Section', 'Cut through the model (X)'], ['display', 'Display', 'See-through, edges, grid (Shift + T)']].map(([p, n, t]) => `<button class="chip" data-p="${p}" title="${t}">${n}</button>`).join('');
     const on = { explode: !!k.apart, section: !!k.cut, display: shown };   // the buttons stay the same elements: one may be pressed right now
-    for (const b of bar.children) { const p = b.dataset.p; if (!p) b.disabled = !(k.cut || k.apart || k.hiding || shown); else { b.classList.toggle('set', !!on[p]); b.setAttribute('aria-pressed', open === p); } }
+    for (const b of bar.children) { const p = b.dataset.p; if (!p) b.disabled = !(k.cut || k.apart || k.hiding || moved || shown); else { b.classList.toggle('set', !!on[p]); b.setAttribute('aria-pressed', open === p); } }
   }
   // ---------- section: the position counts from the model's left, bottom or back edge ----------
   const unit = () => { const [a, b] = stage.look.range(stage.look.cut.axis); return b - a >= 1 ? ['m', 1, 3] : ['mm', 1000, 1]; };
@@ -75,7 +75,7 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
   }
   function drawDisplay() {
     const box = (a, n, on) => `<button class="cbx" data-a="${a}" aria-pressed="${on}"><i></i>${n}</button>`;
-    panel.innerHTML = `<div class="chips"><button class="chip" data-a="solid" aria-pressed="${!stage.look.see}">Solid</button><button class="chip" data-a="see" aria-pressed="${stage.look.see}">Transparent</button></div>${box('edges', 'Show edges', stage.look.edges)}${box('grid', 'Floor grid', stage.gridOn)}`;
+    panel.innerHTML = `<div class="chips"><button class="chip" data-a="solid" aria-pressed="${!stage.look.see}">Solid</button><button class="chip" data-a="see" aria-pressed="${stage.look.see}">Transparent</button></div>${box('edges', 'Show edges', stage.look.edges)}${box('grid', 'Floor grid', stage.gridOn)}${stage.model?.moves.length ? box('moving', 'Moving parts', stage.handles.symbols) : ''}`;
   }
   // the cut moved (slider, arrow, a reload): the numbers follow, the panel is not rebuilt, so a drag on the slider goes on
   function sync() {
@@ -91,7 +91,7 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     if (p === 'explode' && open !== p && !stage.look.apart) { if (stage.look.single) toast('This model is one part: there is nothing to pull apart', 3500); stage.setApart(0.5); }
     open = open === p ? null : p; draw();
   }
-  function reset() { stage.setCut(null); stage.setApart(0); stage.setShown('all'); stage.setSee(false); stage.setEdges(false); stage.setGrid(true); draw(); }
+  function reset() { stage.setCut(null); stage.setApart(0); stage.setShown('all'); stage.setSee(false); stage.setEdges(false); stage.setGrid(true); stage.resetMoves(); stage.handles.symbols = true; draw(); }
   // the server adds or removes one view and answers with the list: another window may have saved views too
   async function store(change) {
     const at = dir, r = await fetch(`/api/views?path=${encodeURIComponent(at)}`, { method: 'POST', body: JSON.stringify(change) }).then(r => r.json()).catch(e => ({ error: e.message }));
@@ -109,7 +109,7 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     if (d.a === 'movecut') moveCut();
     if (d.a === 'nocut') { stage.setCut(null); open = null; draw(); }
     if (d.a === 'solid' || d.a === 'see') { stage.setSee(d.a === 'see'); draw(); }
-    if (d.a === 'edges') { stage.setEdges(!stage.look.edges); draw(); } if (d.a === 'grid') { stage.setGrid(!stage.gridOn); draw(); }
+    if (d.a === 'edges') { stage.setEdges(!stage.look.edges); draw(); } if (d.a === 'grid') { stage.setGrid(!stage.gridOn); draw(); } if (d.a === 'moving') { stage.handles.symbols = !stage.handles.symbols; draw(); }
     if ('v' in d) onView(d.v);
     if ('s' in d) { const v = saved[+d.s]; stage.fly(v.pos, v.target); mark('s' + d.s); }
     if ('x' in d) store({ remove: saved[+d.x] }); };

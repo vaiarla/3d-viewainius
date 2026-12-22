@@ -81,6 +81,12 @@ export interface Ctx {
   /** Allow material.clippingPlanes (section cuts). */
   clipping(on?: boolean): void;
 
+  /** A door, lid or flap: draw it shut, in a group of its own. at: a point on the hinge line; open: degrees, minus is the other way; value: how far open it starts.
+   *  at and axis are in the coordinates of the part's parent group; for a part of an imported file, in the model's coordinates. */
+  hinge(key: string, name: Text, part: THREE_NS.Object3D | THREE_NS.Object3D[], options?: { at?: P3; axis?: 'x' | 'y' | 'z' | P3; open?: number; value?: number }): void;
+  /** A drawer or a sliding door. open: metres along axis, minus is the other way. */
+  slide(key: string, name: Text, part: THREE_NS.Object3D | THREE_NS.Object3D[], options?: { axis?: 'x' | 'y' | 'z' | P3; open?: number; value?: number }): void;
+
   /** Called every frame: dt seconds since the last frame, t seconds since the model loaded. */
   onFrame(f: (dt: number, t: number) => void): void;
   /** Translate a Text to the current language. */
