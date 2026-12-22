@@ -148,7 +148,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
         const src = callerSrc(); if (top) m.loaded.push(rel);
         const gl = await new Promise((ok, no) => glb.load(`${base}${dir}/${rel}?v=${stamp}`, ok, undefined, e => no(new Error(`could not load ${dir}/${rel}: ${e.message || e}`))));
         gl.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.userData.src = `${dir}/${rel} · ${o.name || 'mesh'} (loaded at ${src})`; } });
-        layer(lk).add(gl.scene); return gl.scene;
+        gl.scene.userData.file = rel; layer(lk).add(gl.scene); return gl.scene;
       },
       // a 2D plan (DWG/DXF imported by app/importers/dxf.mjs) drawn flat on the ground: the "carpet" to place things on.
       // rel: its underlay.json; plan x -> x, plan y -> -z; at/rot move it; only/hide pick drawing layers by name.
@@ -225,7 +225,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
          L.visible = o.visible; L.groups.forEach(g => g.visible = o.visible); } });
       next.controls.forEach(c => { const o = old.controls.find(x => x.key === c.key && x.type === c.type); if (o) c.value = o.value; });
     }
-    if (old && !keepCamera) look.setCut(null);   // another model: the cut was made for this one
+    if (old && !keepCamera) { look.setCut(null); look.setApart(0); look.showAll(); }   // another model: the cut was made for this one
     // control callbacks run before the swap: if one throws, the last good model stays on screen
     try { for (const c of next.controls) await c.fn?.(c.value); } catch (e) { dispose(next.root); throw e; }
     if (old) { look.strip(); scene.remove(old.root); dispose(old.root); }
@@ -250,7 +250,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   }
   // the whole model, seen from a direction ([x, y, z], from the model to the eye); no direction: from where the camera is now
   function lookFrom(d) {
-    if (!model) return; const v = defaultView(model.box), c = new THREE.Vector3(...v.target), far = c.distanceTo(new THREE.Vector3(...v.pos));
+    if (!model) return; const v = defaultView(look.box()), c = new THREE.Vector3(...v.target), far = c.distanceTo(new THREE.Vector3(...v.pos));
     const dir = d ? new THREE.Vector3(...d) : ctl.getPosition(new THREE.Vector3()).sub(ctl.getTarget(new THREE.Vector3()));
     fly(c.clone().addScaledVector(dir.normalize(), far).toArray(), v.target);
   }
@@ -286,7 +286,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       size_m: { x: r(sz.x), y: r(sz.y), z: r(sz.z) }, min: b.min.toArray().map(r), max: b.max.toArray().map(r),
       layers: [...model.layers.values()].map(L => L.key), views: model.views.map(v => v.key),
       controls: Object.fromEntries(model.controls.map(c => [c.key, c.value])), lang,
-      items: [...new Set(model.items)], loaded: [...new Set(model.loaded)], warnings, camera: getCamera(), ...(look.cut ? { section: look.cut } : {}) };
+      items: [...new Set(model.items)], loaded: [...new Set(model.loaded)], warnings, camera: getCamera(), ...(look.cut ? { section: look.cut } : {}), ...(look.apart ? { exploded: look.apart } : {}), ...(look.hiding ? { parts_hidden: true } : {}) };
   }
 
   // ---------- turning: a drag that starts on the model turns around the spot under the mouse ----------
@@ -331,12 +331,13 @@ export function createStage(el, { base = '/ws/' } = {}) {
   }
   // the point under the mouse for a measurement: a corner of the surface when one is within 12 pixels
   function snapPoint(clientX, clientY) {
-    const h = hitAt(clientX, clientY); if (!h) return null; if (!h.face) return h.point.toArray();
+    const h = hitAt(clientX, clientY); if (!h) return null; const out = v => Object.assign(v.toArray(), { real: v.clone().sub(look.pulled(look.partOf(h.object))).toArray() });   // real: where it is in the assembled model
+    if (!h.face) return out(h.point);
     const rc = R.domElement.getBoundingClientRect(), o = h.object, p = o.geometry.attributes.position, mx = o.matrixWorld.clone(), s = new THREE.Vector3(); let best = h.point, near = 12;
     if (o.isInstancedMesh) { const m = new THREE.Matrix4(); o.getMatrixAt(h.instanceId, m); mx.multiply(m); }
     for (const i of [h.face.a, h.face.b, h.face.c]) { const v = new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(mx); s.copy(v).project(cam); if (s.z > 1) continue;   // behind the camera
       const d = Math.hypot((s.x + 1) / 2 * rc.width + rc.left - clientX, (1 - s.y) / 2 * rc.height + rc.top - clientY); if (d < near) { near = d; best = v; } }
-    return best.toArray();
+    return out(best);
   }
   // a measured line on the model: up to two points and a text. It stays in place when the camera moves
   const css = (cls, text, at) => { const e = document.createElement('div'); e.className = cls; e.textContent = text; const o = new THREE.CSS2DObject(e); o.position.set(...at); tools.add(o); };
@@ -349,13 +350,18 @@ export function createStage(el, { base = '/ws/' } = {}) {
       e.onpointerdown = ev => { if (ev.button) return; ev.preventDefault(); ev.stopPropagation(); e.setPointerCapture(ev.pointerId); const c0 = look.cut, x0 = ev.clientX, y0 = ev.clientY, [sx, sy] = along(c0), len = sx * sx + sy * sy || 1;
         e.onpointermove = m => { look.setCut({ at: c0.at + ((m.clientX - x0) * sx + (m.clientY - y0) * sy) / len }); showGrip(); hooks.changed?.(); };
         e.onpointerup = e.onpointercancel = u => { u.stopPropagation(); e.onpointermove = null; }; }; }
-    model.box.getCenter(grip.position); grip.position[c.axis] = c.at; dirty = true;
+    look.box().getCenter(grip.position); grip.position[c.axis] = c.at; dirty = true;
   }
   // how many pixels, right and down, one metre along the cut's axis is on the screen, at the arrow
   function along(c) { const a = grip.position.clone(), b = a.clone(), u = model.box.getSize(new THREE.Vector3()).length() / 100; b[c.axis] += u; a.project(cam); b.project(cam);
     return [(b.x - a.x) / 2 * el.clientWidth / u, -(b.y - a.y) / 2 * el.clientHeight / u]; }
   function turnGrip() { if (!grip || !look.cut) return; const [x, y] = along(look.cut); grip.element.firstChild.style.transform = `rotate(${Math.atan2(y, x) + Math.PI / 2}rad)`; }
   function setCut(c) { look.setCut(c); showGrip(); dirty = true; hooks.changed?.(); }
+  function setApart(a) { look.setApart(a); showGrip(); showMeasure(); clearSelection(); hooks.flown?.(); hooks.changed?.(); }
+  function setShown(what, keys) { if (what === 'hide') look.hide(keys); else if (what === 'only') look.isolate(keys[0]); else look.showAll(); dirty = true; hooks.changed?.(); }
+  // fill the view with some parts, seen from where the camera is now
+  function flyTo(boxes) { const b = new THREE.Box3(); boxes.forEach(x => b.union(x)); if (b.isEmpty()) return; const v = defaultView(b), t = new THREE.Vector3(...v.target), far = Math.max(t.distanceTo(new THREE.Vector3(...v.pos)), ctl.minDistance);
+    fly(t.clone().addScaledVector(ctl.getPosition(new THREE.Vector3()).sub(ctl.getTarget(new THREE.Vector3())).normalize(), far).toArray(), v.target); }
   function showMeasure(pts = [], text = '') {
     tools.children.slice().forEach(o => { tools.remove(o); o.element?.remove(); o.geometry?.dispose(); o.material?.dispose(); });
     pts.forEach(p => css('mdot', '', p));
@@ -382,9 +388,11 @@ export function createStage(el, { base = '/ws/' } = {}) {
     const mt = Array.isArray(o.material) ? o.material[h.face?.materialIndex ?? 0] : o.material;
     const n = h.face ? h.face.normal.clone().transformDirection(o.matrixWorld) : null;
     const bs = box.getSize(new THREE.Vector3());
-    return { src, layer: layerKey, item, path: chain.join(' / '), instance: o.isInstancedMesh ? h.instanceId : undefined,
+    // an exploded part is told and measured where it belongs; _box is where it is on the screen
+    const part = look.partOf(o), off = look.pulled(part); h.point.sub(off); const real = box.clone().translate(off.clone().negate());
+    return { _part: part, src, layer: layerKey, item, path: chain.join(' / '), instance: o.isInstancedMesh ? h.instanceId : undefined,
       point: h.point.toArray().map(r), normal: n?.toArray().map(r), color: mt?.color ? '#' + mt.color.getHexString() : null,
-      box: { min: box.min.toArray().map(r), max: box.max.toArray().map(r), size: bs.toArray().map(r) }, _box: box };
+      box: { min: real.min.toArray().map(r), max: real.max.toArray().map(r), size: bs.toArray().map(r) }, _box: box };
   }
   function mark(sel, add) {
     if (!add) clearSelection();
@@ -451,7 +459,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   // ---------- render loop (renders only when something moved) ----------
   function render() {
     if (model) model.root.traverse(o => { if (!o.userData.isLabel) return;
-      let vis = labelsOn || o.userData.style === 'dm'; for (let p = o.parent; p && vis; p = p.parent) if (!p.visible) vis = false;
+      let vis = !look.apart && (labelsOn || o.userData.style === 'dm'); for (let p = o.parent; p && vis; p = p.parent) if (!p.visible) vis = false;
       if (vis && o.userData.when) { try { vis = !!o.userData.when(); } catch { vis = false; } }
       o.visible = vis; });
     R.render(scene, cam); look.after(); turnGrip(); LR.render(scene, cam);
@@ -468,7 +476,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   }
   requestAnimationFrame(tick);
 
-  return { load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, look, setCut, setSee(on) { look.setSee(on); dirty = true; }, setEdges(on) { look.setEdges(on); dirty = true; }, setGrid(on) { gridOn = on; if (grid) grid.visible = on; dirty = true; }, get gridOn() { return gridOn; }, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
+  return { load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, look, setApart, setShown, flyTo, setCut, setSee(on) { look.setSee(on); dirty = true; }, setEdges(on) { look.setEdges(on); dirty = true; }, setGrid(on) { gridOn = on; if (grid) grid.visible = on; dirty = true; }, get gridOn() { return gridOn; }, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
     get model() { return model; }, get labelsOn() { return labelsOn; }, get lang() { return lang; },
     set onChanged(f) { hooks.changed = f; }, set onFlown(f) { hooks.flown = f; }, set onFrameError(f) { hooks.frameError = f; },
     enableControls(on) { ctl.enabled = on; }, THREE, scene, camera: cam, controls: ctl, renderer: R };

@@ -3,7 +3,7 @@
 // The same bar holds the tools that are not for Claude: Measure (M), and Move and Zoom to box in the menu of Select.
 // Every change is saved to workspace/.viewer/annotation.{json,png}; a Claude Code hook passes it on
 // with the next message (see bin/viewer context).
-export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onClaude, onSettings, onCut }) {
+export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onClaude, onSettings, onCut, toast }) {
   let pointer = 'select', ends = [], length = '', frame = 0;   // pointer: what the first button does; ends: the measured points
   let mode = null, drawTool = 'arrow', sel = [], shapes = [], drawing = null, cam = null, hidden = false, sent = false;
   const cv = document.createElement('canvas'); cv.className = 'markup'; stageEl.append(cv);
@@ -55,13 +55,14 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
   function measure(e) {
     const p = stage.snapPoint(e.clientX, e.clientY); if (!p) return;
     ends = ends.length === 1 ? [ends[0], p] : [p]; length = '';
-    if (ends.length === 2) { const d = p.map((v, i) => Math.abs(v - ends[0][i])); length = `${metres(Math.hypot(...d))} · across ${metres(d[0])} · up ${metres(d[1])} · deep ${metres(d[2])}`; }
+    if (ends.length === 2) { const d = p.real.map((v, i) => Math.abs(v - ends[0].real[i]));   // parts pulled apart are measured where they belong
+      length = `${metres(Math.hypot(...d))} · across ${metres(d[0])} · up ${metres(d[1])} · deep ${metres(d[2])}`; }
     stage.showMeasure(ends, length.split(' · ')[0]); render();
   }
   function unmeasure() { ends = []; length = ''; cancelAnimationFrame(frame); stage.showMeasure(); }
   stageEl.addEventListener('pointermove', e => { if (mode !== 'measure' || e.buttons) return; const { clientX, clientY } = e;   // show the point a click would take
     cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (mode !== 'measure' || ends.length === 2) return; const p = stage.snapPoint(clientX, clientY);
-      stage.showMeasure(p ? [...ends, p] : ends, p && ends.length ? metres(Math.hypot(...p.map((v, i) => v - ends[0][i]))) : ''); }); });
+      stage.showMeasure(p ? [...ends, p] : ends, p && ends.length ? metres(Math.hypot(...p.real.map((v, i) => v - ends[0].real[i]))) : ''); }); });
   // drawings belong to the camera they were drawn from: hide them when the view moves, offer to go back
   const moved = () => { if (!shapes.length || hidden) return; hidden = true; if (mode === 'draw') setMode('draw'); draw(); render(); };
   for (const type of ['controlstart', 'control']) stage.controls.addEventListener(type, moved);   // a drag, and the wheel or two fingers
@@ -71,6 +72,15 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
     cv.style.pointerEvents = flat ? 'auto' : 'none'; stage.enableControls(!flat); stage.nav.moving = mode === 'move';
     if (mode === 'select' || mode === 'move') pointer = mode;
     stageEl.style.cursor = mode === 'move' ? 'grab' : mode && mode !== 'draw' ? 'crosshair' : ''; if (mode === 'draw' && hidden && cam) restore(); render(); }
+  // ---------- the selected parts: hide, show alone, zoom to ----------
+  function parts(what) {
+    if (what === 'only' && stage.look.only) return stage.setShown('all');   // I again: everything back
+    const p = [...new Set(sel.map(h => h._part).filter(Boolean))];
+    if (!p.length) return toast('Select a part first: press S and click it', 3000);
+    if (what === 'zoom') return stage.flyTo(sel.map(h => h._box));
+    if (what === 'only' && p.length > 1) return toast('Isolate shows one part: select only one', 3000);
+    stage.setShown(what, p.map(x => x.key)); if (what === 'hide') { sel = []; stage.clearSelection(); changed(); }
+  }
   function restore() { if (cam) stage.setCamera(cam); hidden = false; draw(); render(); }
   function clear() { sel = []; shapes = []; cam = null; hidden = false; stage.clearSelection(); draw(); changed(true); }
 
@@ -112,10 +122,11 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
       (mode === 'measure' ? `<span class="sep"></span><span class="note">${length || (ends.length ? 'Click the second point' : 'Click the first point')}</span>` : mode === 'cut' ? '<span class="sep"></span><span class="note">Click where to cut</span>' : mode === 'box' ? '<span class="sep"></span><span class="note">Drag a box around what you want to see</span>' : '') +
       (mode === 'draw' ? `<span class="sep"></span>${['arrow', 'circle', 'pen'].map(t => `<button class="chip" data-t="${t}" aria-pressed="${drawTool === t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}<button class="chip" data-a="undo">Undo</button>` : '') +
       (n || d ? `<span class="sep"></span><span class="note">${[n && `${n} selected`, d && `${d} drawn`].filter(Boolean).join(' · ')} · ${sent ? 'Claude has seen this' : 'Claude sees this with your next message'}</span>` +
+        (n ? `<button class="chip" data-w="hide" title="Hide (H)">Hide</button><button class="chip" data-w="only" title="Show only this part (I)">${stage.look.only ? 'Show all' : 'Isolate'}</button><button class="chip" data-w="zoom" title="Zoom to it (Z)">Zoom to</button>` : '') +
         (hidden ? `<button class="chip" data-a="restore">Back to drawing view</button>` : '') + `<button class="chip" data-a="clear">Clear</button>` : '');
   }
   bar.onclick = e => { const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.m) setMode(b.dataset.m);
+    if (b.dataset.m) setMode(b.dataset.m); if (b.dataset.w) { parts(b.dataset.w); render(); }
     if (b.dataset.t) { drawTool = b.dataset.t; render(); }
     if (b.dataset.a === 'menu') showMenu(b);
     if (b.dataset.a === 'undo') { shapes.pop(); if (!shapes.length) cam = null; draw(); changed(); }
@@ -134,8 +145,9 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
   render();
 
   return {
-    key(e) { if (e.key === 's' || e.key === 'v') setMode('select'); if (e.key === 'm') setMode('measure'); if (e.key === 'd') setMode('draw'); if (e.key === 'Escape') { if (mode) setMode(mode); else clear(); } },
+    key(e) { if (e.key === 's' || e.key === 'v') setMode('select'); if (e.key === 'm') setMode('measure'); if (e.key === 'd') setMode('draw'); const w = { h: 'hide', i: 'only', z: 'zoom' }[e.key]; if (w) { parts(w); render(); } if (e.key === 'Escape') { if (mode) setMode(mode); else clear(); } },
     unmeasure() { if (ends.length) { unmeasure(); render(); } },   // the model was rebuilt: the points may be somewhere else now
+    deselect() { if (sel.length) { sel = []; stage.clearSelection(); changed(); } },
     moveCut() { if (mode !== 'cut') setMode('cut'); },
     clear, consumed() { sent = true; render(); },
   };

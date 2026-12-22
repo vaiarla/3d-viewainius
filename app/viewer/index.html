@@ -117,7 +117,7 @@ input.ren{font:600 13px var(--f);width:100%;padding:2px 4px;margin:8px 10px 0;wi
 /* the right column: Info at the top, the project's elements at the bottom; Info gives way when both are tall */
 #right{position:absolute;z-index:5;right:12px;top:12px;bottom:12px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;gap:8px;pointer-events:none}
 #right .float{position:relative;pointer-events:auto}#righttop{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-height:0}
-#viewbar{flex:none;padding:5px;display:flex;gap:4px}#viewpanel{flex:0 1 auto;min-height:90px;overflow:auto;width:240px;box-sizing:border-box;padding:6px 8px 8px}#viewpanel[hidden],#cube[hidden]{display:none}#viewpanel .sc{max-height:min(170px,24vh);overflow:auto}
+#viewbar{flex:none;padding:5px;display:flex;gap:4px}#viewpanel{flex:none;width:240px;box-sizing:border-box;padding:6px 8px 8px}#viewpanel[hidden],#cube[hidden]{display:none}#viewpanel.long{flex:0 1 auto;min-height:90px;overflow:auto}#viewpanel .sc{max-height:min(170px,24vh);overflow:auto}
 #viewpanel kbd{float:right;font:10.5px var(--mono);color:var(--mid)}#viewpanel .cbx{margin:3px 0 4px;padding:2px 7px}#viewpanel input.ren{margin:3px 0 0;width:100%;box-sizing:border-box}
 .vr{display:flex}.vr .vrow{flex:1;min-width:0}.vx{border:0;background:none;color:var(--mid);font:15px/1 var(--f);padding:0 7px;cursor:pointer;opacity:0}.vr:hover .vx,.vx:focus-visible{opacity:1}.vx:hover{color:var(--bad)}
 #cube{flex:none;width:104px;height:104px;margin-right:8px;display:grid;place-items:center;perspective:420px}.cb{position:relative;width:58px;height:58px;transform-style:preserve-3d}
