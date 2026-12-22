@@ -2,11 +2,13 @@
 //   node app/importers/step.mjs <file.stp> <item-id> [--up z|y] [--name "..."] [--category ...] [--force]
 // Writes workspace/library/items/<item-id>/{model.glb, model.js, item.json, import-report.json}.
 // Never overwrites an existing model.js or item.json (only model.glb and the report).
+// --out <folder>: write only model.glb and import-report.json there (a STEP file dropped into a project).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { workspace } from '../paths.mjs';
 import { writeGLB } from './glb.mjs';
+import { modelCode, itemMeta, writeNew } from './scaffold.mjs';
 
 const require = createRequire(import.meta.url);
 const [file, id, ...rest] = process.argv.slice(2);
@@ -37,7 +39,7 @@ for (const m of meshes) for (let i = 0; i < m.position.length; i += 3) for (let 
 const size = [0, 1, 2].map(k => mx[k] - mn[k]);
 const mm = v => Math.round(v * 10000) / 10;
 
-const dir = path.join(workspace(), 'library/items', id); fs.mkdirSync(dir, { recursive: true });
+const dir = opt('out') || path.join(workspace(), 'library/items', id); fs.mkdirSync(dir, { recursive: true });
 await writeGLB(path.join(dir, 'model.glb'), meshes);
 const report = {
   source: path.resolve(file), imported: new Date().toISOString(), importer: 'occt-import-js (OpenCascade)', up_axis_in_file: up,
@@ -47,21 +49,9 @@ const report = {
            'Which side is the front is not known from a STEP file: rotate in model.js if needed.'],
 };
 fs.writeFileSync(path.join(dir, 'import-report.json'), JSON.stringify(report, null, 2));
-if (!fs.existsSync(path.join(dir, 'model.js'))) fs.writeFileSync(path.join(dir, 'model.js'),
-`// Imported from ${path.basename(file)} (STEP). Geometry is in model.glb; see import-report.json.
-// Origin: centre of the front bottom edge, y up, front face at z = 0.
-export default async function build({ loadGLB, view, dim, label }) {
-  await loadGLB('model.glb');
-  const W = ${size[0].toFixed(4)}, H = ${size[1].toFixed(4)}, D = ${size[2].toFixed(4)};
-  dim([-W / 2, 0, D * 0.1 + 0.01], [W / 2, 0, D * 0.1 + 0.01], '${mm(size[0])}');
-  dim([W / 2 + 0.01, 0, 0], [W / 2 + 0.01, H, 0], '${mm(size[1])}');
-  dim([W / 2 + 0.01, 0, 0], [W / 2 + 0.01, 0, -D], '${mm(size[2])}');
+if (!opt('out')) {
+  const from = `${path.basename(file)} (STEP); see import-report.json`;
+  writeNew(dir, 'model.js', modelCode({ from, rel: 'model.glb', size }));
+  writeNew(dir, 'item.json', itemMeta({ id, name: opt('name'), category: opt('category'), kind: 'step', from: path.basename(file), size }));
 }
-`);
-if (!fs.existsSync(path.join(dir, 'item.json'))) fs.writeFileSync(path.join(dir, 'item.json'), JSON.stringify({
-  id, name: opt('name') || id, category: opt('category') || 'imported', manufacturer: '', model: '', tags: ['imported', 'step'],
-  dimensions_mm: { l: mm(size[2]), w: mm(size[0]), h: mm(size[1]) },
-  origin: 'centre of the front bottom edge; front face at z = 0, body towards -z', ports: [],
-  source: `STEP import of ${path.basename(file)}`, notes: ['Imported geometry: check dimensions against the datasheet.'],
-}, null, 2));
 console.log(JSON.stringify(report, null, 2));

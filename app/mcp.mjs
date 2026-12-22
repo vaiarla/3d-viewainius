@@ -21,7 +21,7 @@ const TOOLS = [
   ['set_control', "Set one of the model's controls (toggle: true/false, choice: option key, slider: number or 'lo,hi').", S({ key: str('control key'), value: str('new value') }, ['key', 'value'])],
   ['set_layer', 'Show or hide a layer of the model.', S({ key: str('layer key'), on: { type: 'boolean' } }, ['key', 'on'])],
   ['marks', 'What the user selected (S) or drew (D) in the viewer: parts with their model.js lines, plus a picture. Also their napkin sketch (N: a rough drawing of what they want) and files dropped on the window.', S()],
-  ['import', 'Import a CAD file from disk as the user would by dropping it: DWG/DXF -> flat plan under the open project, SKP -> SketchUp report, STEP -> library item, GLB -> saved next to the open model.', S({ file: str('absolute path of the file'), target: str('optional workspace folder to import into (default: the open project)') }, ['file'])],
+  ['import', 'Import a CAD file from disk as the user would by dropping it: DWG/DXF -> flat plan under the open project, SKP -> SketchUp report, STEP -> library item, GLB -> into the open project. `to` overrides where it goes.', S({ file: str('absolute path of the file'), to: str('library (a new library item, models only) | projects (a new project) | preview (the open project)'), target: str('optional workspace folder to import into (default: the open project)') }, ['file'])],
 ];
 
 export function mcpHandler({ port, onContact }) {
@@ -50,10 +50,10 @@ export function mcpHandler({ port, onContact }) {
       if (!t) return text('nothing selected, drawn or sketched');
       const pics = [[info.annotation, 'the marks', 'pointed at'], [info.napkin, 'the napkin sketch', 'napkin sketch']].filter(([f, , word]) => t.includes(word) && fs.existsSync(f));
       return { content: [{ type: 'text', text: t }, ...pics.flatMap(([f, label]) => image(f, label).content)] }; },
-    async import({ file, target }) {
+    async import({ file, target, to }) {
       if (!fs.existsSync(file)) return text(`no such file: ${file}`);
       const open = target ?? (await get('/api/list')).open ?? '';
-      return text(await get(`/api/import?name=${encodeURIComponent(path.basename(file))}&target=${encodeURIComponent(open)}`, { method: 'POST', body: fs.readFileSync(file) }));
+      return text(await get(`/api/import?name=${encodeURIComponent(path.basename(file))}&target=${encodeURIComponent(open)}${to ? `&to=${encodeURIComponent(to)}` : ''}`, { method: 'POST', body: fs.readFileSync(file) }));
     },
   };
 
