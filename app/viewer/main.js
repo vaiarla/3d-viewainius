@@ -39,7 +39,8 @@ async function open(dir, { keepCamera = false } = {}) {
   $('#where').textContent = dir;
   loading = true;
   try {
-    const rep = await stage.load(dir, { keepCamera: keepCamera && lastGood === dir });   // keep the camera only for a reload of the same model
+    const unplaced = await fetch(`/api/unplaced?path=${encodeURIComponent(dir)}`).then(r => r.json()).catch(() => []);
+    const rep = await stage.load(dir, { keepCamera: keepCamera && lastGood === dir, unplaced });   // keep the camera only for a reload of the same model
     // after the app page itself reloaded, put the camera back where it was
     const saved = JSON.parse(sessionStorage.getItem('cam') || 'null'); sessionStorage.removeItem('cam');
     if (saved?.dir === dir) {
@@ -245,7 +246,7 @@ addEventListener('drop', async e => {
     if (r.error) { toast(r.error.startsWith(f.name) ? r.error : `Could not import ${f.name}: ${r.error}`, 9000); continue; }
     if (r.created) { show = r.path; if (to === 'preview') target = r.path; }   // more files of the same drop join the project the first one started
     const place = r.path.startsWith('library/') ? 'the Library' : r.created ? 'a new project' : lists.projects.find(x => x.path === r.path)?.name || r.path;
-    toast(r.kind === 'skp' ? `${f.name}, in ${place}: ${r.summary}` : `${f.name} is in ${place}. ${r.shown ? 'Claude sees it' : 'Claude can place it'} with your next message.`, r.kind === 'skp' ? 9000 : 5000);
+    toast(r.kind === 'skp' ? `${f.name}, in ${place}: ${r.summary}` : r.shown ? `${f.name} is in ${place}. Claude sees it with your next message.` : `${f.name} is in ${place}, in front of the model. Tell Claude where it goes.`, r.kind === 'skp' ? 9000 : 5000);
   }
   refreshLists();
   if (show) fetch(`/api/open?path=${encodeURIComponent(show)}`);

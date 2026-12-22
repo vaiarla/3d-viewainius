@@ -260,3 +260,14 @@ test('move stops for an item used by a project of the same name or in a loop, an
   fs.writeFileSync(path.join(ws, proj.path, 'project.json'), '{ "name": "Barn", "notes": ["keep"], }');
   assert.equal(await move(proj.path), 409); assert.match(readWs(proj.path, 'project.json'), /keep/);
 });
+test('a file dropped into a project with a model waits beside it until model.js loads it', async () => {
+  const list = p => fetch(`${B}/api/unplaced?path=${encodeURIComponent(p)}`).then(r => r.json()), glb = await boxGlb();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAC0lEQVR4nGNgQAcAABIAAUqLuQwAAAAASUVORK5CYII=', 'base64');
+  const p = (await drop('flat.glb', glb, { to: 'projects' })).path; assert.deepEqual(await list(p), [], 'the first file is the model');
+  await drop('lamp.glb', glb, { to: 'preview', target: p }); await drop('plan.png', png, { to: 'preview', target: p });
+  assert.deepEqual(await list(p), [{ name: 'lamp', file: 'imports/lamp/source.glb' }, { name: 'plan', file: 'imports/plan/underlay.json' }]);
+  const f = path.join(ws, p, 'model.js'), before = fs.readFileSync(f, 'utf8');
+  fs.writeFileSync(f, before + "\n// loadGLB('imports/lamp/source.glb')"); assert.deepEqual((await list(p)).map(x => x.name), ['plan']);
+  fs.writeFileSync(f, before); assert.deepEqual((await list(p)).map(x => x.name), ['plan'], 'taken out again: it does not come back');
+  assert.deepEqual(await list('../x'), []);
+});

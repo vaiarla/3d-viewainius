@@ -75,15 +75,23 @@ export function createStage(el, { base = '/ws/' } = {}) {
     const on = e => { if (e.filename && e.filename.includes('check=')) { e.preventDefault(); done({ line: e.lineno, col: e.colno, message: e.message }); } };
     addEventListener('error', on); s.type = 'module'; s.onload = () => done(null); s.onerror = () => done(null); s.src = u; document.head.append(s); setTimeout(() => done(null), 3000); }); }
 
-  async function build(dir) {
+  // size of the model itself: dimension lines, labels and files waiting in front of the model are left out
+  function boxOf(root) {
+    const box = new THREE.Box3(); root.updateMatrixWorld(true);
+    root.traverse(o => { if (!o.isMesh && !o.isLine) return; for (let p = o; p; p = p.parent) if (p.name === 'dims' || p.name === 'unplaced') return; box.expandByObject(o); });
+    if (box.isEmpty()) box.set(new THREE.Vector3(-.5, 0, -.5), new THREE.Vector3(.5, 1, .5));
+    return box;
+  }
+
+  async function build(dir, unplaced = []) {
     const stamp = Date.now(), t0 = performance.now();
-    const m = { dir, root: new THREE.Group(), layers: new Map(), views: [], controls: [], info: {}, frames: [], warnings: [], items: [], langs: new Set(), clipping: false };
+    const m = { dir, root: new THREE.Group(), layers: new Map(), views: [], controls: [], info: {}, frames: [], warnings: [], items: [], langs: new Set(), clipping: false, unplaced: [] };
     trackSources(true);
-    try { await buildInto(m, m.root, dir, stamp, { top: true, params: {} }); } finally { trackSources(false); }
+    try { await buildInto(m, m.root, dir, stamp, { top: true, params: {}, unplaced }); } finally { trackSources(false); }
     m.ms = Math.round(performance.now() - t0); return m;
   }
 
-  async function buildInto(m, root, dir, stamp, { top, params, labels = top }) {
+  async function buildInto(m, root, dir, stamp, { top, params, labels = top, unplaced = [] }) {
     const mod = await importModel(dir, stamp);
     const fn = mod.default || mod.build;
     if (typeof fn !== 'function') { const e = new Error('model.js must `export default function build(ctx)`'); e.where = `${dir}/model.js`; throw e; }
@@ -173,6 +181,19 @@ export function createStage(el, { base = '/ws/' } = {}) {
       },
     };
     await fn(ctx);
+    // dropped files that model.js does not load yet stand in a row in front of the model, from its middle (at its side the Info panel would cover them)
+    if (!unplaced.length) return;
+    const all = boxOf(root), gap = Math.max(0.3, all.getSize(new THREE.Vector3()).length() * 0.04); let x = (all.min.x + all.max.x) / 2; const z = all.max.z + gap;
+    layer('unplaced', 'Not placed yet', { group: 'Dropped files' });
+    for (const { name, file } of unplaced) try {
+      const o = file.endsWith('.json') ? await ctx.underlay(file, { layer: 'unplaced' }) : await ctx.loadGLB(file, { layer: 'unplaced' });
+      o.traverse(c => { if (c.userData.src) c.userData.src = `${dir}/${file} · dropped by the user, not in model.js yet`; });
+      const b = new THREE.Box3().setFromObject(o); if (b.isEmpty()) continue;
+      o.position.x += x - b.min.x; o.position.y -= b.min.y; o.position.z += z - b.min.z;
+      label(`${name}: not placed yet`, [x + (b.max.x - b.min.x) / 2, b.max.y - b.min.y + gap / 3, z + (b.max.z - b.min.z) / 2], { layer: 'unplaced' });
+      x += b.max.x - b.min.x + gap; m.unplaced.push(file);
+    } catch (e) { m.warnings.push(`${dir}/${file}: ${e.message || e}`); }   // a bad file must not take the model down
+    delete m.layers.get('unplaced').tag;
   }
 
   function dispose(root) {
@@ -207,12 +228,9 @@ export function createStage(el, { base = '/ws/' } = {}) {
     return { pos: c.clone().addScaledVector(dir, d).toArray(), target: c.toArray() }; }
 
   // ---------- public: load / reload ----------
-  async function load(dir, { keepCamera = false } = {}) {
-    const next = await build(dir);   // throws on error; the old model stays on screen
-    // size of the model itself: dimension lines and labels are left out
-    const box = new THREE.Box3(); next.root.updateMatrixWorld(true);
-    next.root.traverse(o => { if (!o.isMesh && !o.isLine) return; for (let p = o; p; p = p.parent) if (p.name === 'dims') return; box.expandByObject(o); });
-    if (box.isEmpty()) box.set(new THREE.Vector3(-.5, 0, -.5), new THREE.Vector3(.5, 1, .5));
+  async function load(dir, { keepCamera = false, unplaced } = {}) {
+    const next = await build(dir, unplaced);   // throws on error; the old model stays on screen
+    const box = boxOf(next.root);
     const old = model;
     // carry layer and control settings over a reload
     if (keepCamera && old) {
@@ -222,6 +240,8 @@ export function createStage(el, { base = '/ws/' } = {}) {
     }
     // control callbacks run before the swap: if one throws, the last good model stays on screen
     try { for (const c of next.controls) await c.fn?.(c.value); } catch (e) { dispose(next.root); throw e; }
+    const dropped = keepCamera && next.unplaced.some(f => !old?.unplaced.includes(f));   // new in front of the model: bring it into the picture
+    if (dropped) setLayer('unplaced', true, next);
     if (old) { scene.remove(old.root); dispose(old.root); }
     clearSelection();
     if (!next.langs.has(lang)) lang = next.langs.has('en') || !next.langs.size ? 'en' : [...next.langs][0];
@@ -229,6 +249,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
     R.localClippingEnabled = model.clipping;
     fit(box);
     if (!keepCamera) goView(model.views[0]?.key, true);
+    if (dropped) { ctl.setFocalOffset(0, 0, 0, false); ctl.fitToSphere(new THREE.Box3().setFromObject(model.root).getBoundingSphere(new THREE.Sphere()), true); gliding = true; }
     dirty = true; return report();
   }
   function goView(key, instant, { cameraOnly = false } = {}) {   // cameraOnly: pictures move the camera, never the model's state
@@ -258,7 +279,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       size_m: { x: r(sz.x), y: r(sz.y), z: r(sz.z) }, min: b.min.toArray().map(r), max: b.max.toArray().map(r),
       layers: [...model.layers.values()].map(L => L.key), views: model.views.map(v => v.key),
       controls: Object.fromEntries(model.controls.map(c => [c.key, c.value])), lang,
-      items: [...new Set(model.items)], warnings, camera: getCamera() };
+      items: [...new Set(model.items)], unplaced: model.unplaced, warnings, camera: getCamera() };
   }
 
   // ---------- turning: a left-drag that starts on the model turns around the spot under the mouse ----------

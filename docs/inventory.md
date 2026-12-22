@@ -33,6 +33,7 @@ and why it does not fit before building another.
 | The app's version | `VERSION` in `paths.mjs` (reads the `VERSION` file); the viewer gets it from `/api/info` |
 | Import a file of any supported kind | `importFile()` in `imports.mjs` (one entry point for drop, CLI and Claude's tool; `to` = the tab: preview, library, projects) |
 | Write the first `model.js` and `item.json` around an imported file | `importers/scaffold.mjs`; size and origin of a GLB: `importers/measure-glb.mjs` |
+| Dropped files that no model.js loads yet (shown in front of the model) | `unplaced()` in `imports.mjs`, drawn at the end of `buildInto()` in `viewer/stage.js` |
 | A folder name nothing uses yet | `freeId()` in `imports.mjs` |
 | Move an item or project between Library and Projects | `POST /api/move` in `server.mjs` |
 | A reader for a closed format (licence, terms, install) | an entry in `PLUGINS` in `imports.mjs` |

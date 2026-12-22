@@ -6,7 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { pluginList, installPlugin, importFile, importNotes, newProject, freeId, importing } from './imports.mjs';
+import { pluginList, installPlugin, importFile, importNotes, newProject, freeId, importing, unplaced } from './imports.mjs';
 import { randomUUID } from 'node:crypto';
 import { APP, ASSETS, SUPPORT, PORT, DEFAULT_WS, DONATE_URL, VERSION, RELEASES_PAGE, RELEASES_API, CASK, workspace, scaffold, readConfig, writeConfig } from './paths.mjs';
 import { mcpHandler } from './mcp.mjs';
@@ -315,6 +315,7 @@ http.createServer(async (req, res) => {
       if (!abs || !name || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'bad path or name' });
       const meta = readJSON(f) || { id: path.basename(abs) }; meta.name = name; fs.writeFileSync(f, JSON.stringify(meta, null, 2) + '\n'); return json(res, 200, { ok: true, name });
     }
+    if (p === '/api/unplaced') { const rel = u.searchParams.get('path') || ''; return json(res, 200, /^projects\/[^/.][^/]*$/.test(rel) && inside(WS, rel) ? unplaced(WS, rel) : []); }
     if (p === '/api/move' && req.method === 'POST') {   // library item <-> project: renames the folder and its json, copies and deletes nothing
       const rel = u.searchParams.get('path') || '', abs = inside(WS, rel);
       if (!abs || !/^(library\/items|projects)\/[^/.][^/]*$/.test(rel) || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'can only move a library item or a project' });
