@@ -3,6 +3,11 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.18 — 2026-12-22
+- New **Section** (X): cut through the model along X, Y or Z. Drag the blue arrow or the slider, type the position, click a point, or flip to the other half. Cut faces are filled, and the half that is cut away stays visible as a ghost.
+- New **Display** (Shift + T): see-through model, edges, floor grid on or off.
+- **Reset** appears when a cut or a display setting is on, and takes all of it back.
+
 ## 0.2.17 — 2026-12-22
 - New **Views** button at the top right: Home (0), Fit (F), a cube to look from a side, the views of the model, and views you save yourself. It replaces the View card.
 - New **Measure** tool (M): click two points, corners are found by themselves. You see the length, and how far it goes across, up and deep.

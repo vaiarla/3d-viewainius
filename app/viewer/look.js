@@ -17,7 +17,7 @@ export function isClosed(geometry, max = 250000) {
 
 export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   const plane = new THREE.Plane(), other = new THREE.Plane(), closed = new WeakMap(), tools = new THREE.Group(); scene.add(tools);
-  let cut = null, see = false, edges = false, worn = [], lines = [];   // worn: [material, what it was]
+  let cut = null, see = false, edges = false, worn = [], lines = []; const outlines = new WeakMap();   // worn: [material, what it was]
   const basic = o => new THREE.MeshBasicMaterial({ fog: false, ...o });
   const count = (side, op) => basic({ side, colorWrite: false, depthWrite: false, depthTest: false, clippingPlanes: [plane], stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op });
   const back = count(THREE.BackSide, THREE.IncrementWrapStencilOp), front = count(THREE.FrontSide, THREE.DecrementWrapStencilOp);
@@ -61,12 +61,12 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   }
   const ink = new THREE.LineBasicMaterial({ color: '#2b2622' });
   function outline(o) {
-    const eg = new THREE.EdgesGeometry(o.geometry, 25), add = mx => { const l = new THREE.LineSegments(mx ? eg.clone().applyMatrix4(mx) : eg, ink); l.raycast = () => {}; o.add(l); lines.push(l); };
-    if (o.isInstancedMesh) { const mx = new THREE.Matrix4(); for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, mx); add(mx); } eg.dispose(); } else add();
+    let eg = outlines.get(o.geometry); if (!eg) outlines.set(o.geometry, eg = new THREE.EdgesGeometry(o.geometry, 25)); const add = mx => { const l = new THREE.LineSegments(mx ? eg.clone().applyMatrix4(mx) : eg, ink); l.raycast = () => {}; o.add(l); lines.push(l); };
+    if (o.isInstancedMesh) { const mx = new THREE.Matrix4(); for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, mx); add(mx); } } else add();
   }
   function place(m) {
     // a hair past the position: models often have parts that end exactly on a round number, and a cut on their faces would flicker
-    const hair = m.box.getSize(new THREE.Vector3()).length() * 1e-4, at = cut.at + (cut.flip ? -hair : hair);
+    const hair = long(m) * 1e-4, at = cut.at + (cut.flip ? -hair : hair);
     const n = new THREE.Vector3(); n[cut.axis] = cut.flip ? 1 : -1; plane.set(n, cut.flip ? -at : at); other.copy(plane).negate();
     const c = m.box.getCenter(new THREE.Vector3()), s = m.box.getSize(new THREE.Vector3()); c[cut.axis] = at;
     const [w, h] = { x: [s.z, s.y], y: [s.x, s.z], z: [s.x, s.y] }[cut.axis], big = Math.max(s.x, s.y, s.z);
@@ -85,14 +85,14 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
       cam.layers.set(GHOST); scene.overrideMaterial = ghost; R.render(scene, cam);
     } finally { scene.overrideMaterial = null; cam.layers.mask = was.mask; scene.background = was.bg; R.autoClear = was.auto; R.shadowMap.autoUpdate = was.shadow; }
   }
-  const range = axis => { const b = getModel()?.box; return b ? [b.min[axis], b.max[axis]] : [0, 1]; };
+  const range = axis => { const b = getModel()?.box; return b ? [b.min[axis], b.max[axis]] : [0, 1]; }, long = m => m.box.getSize(new THREE.Vector3()).length();
   return {
     dress, strip, after, range,
     get cut() { return cut && { ...cut }; }, get see() { return see; }, get edges() { return edges; },
-    // null: no cut. Missing values keep what they were; the cut stays inside the model
+    // null: no cut. Missing values keep what they were; the cut stays inside the model, a little off its ends (on the ground it would flicker)
     setCut(c) {
-      if (c) { const axis = AXES.includes(c.axis) ? c.axis : cut?.axis || 'y', [a, b] = range(axis), at = c.at ?? (cut?.axis === axis ? cut.at : (a + b) / 2);
-        const next = { axis, at: Math.min(b, Math.max(a, at)), flip: c.flip ?? cut?.flip ?? false }, moved = cut?.axis === axis && cut.flip === next.flip; cut = next;
+      if (c && getModel()) { const axis = AXES.includes(c.axis) ? c.axis : cut?.axis || 'y', [a, b] = range(axis), keep = Math.min(long(getModel()) * 1e-3, (b - a) / 4), at = c.at ?? (cut?.axis === axis ? cut.at : (a + b) / 2);
+        const next = { axis, at: Math.min(b - keep, Math.max(a + keep, at)), flip: c.flip ?? cut?.flip ?? false }, moved = cut?.axis === axis && cut.flip === next.flip; cut = next;
         if (moved) return place(getModel());   // only the position changed: the materials share this plane
       } else cut = null;
       dress();

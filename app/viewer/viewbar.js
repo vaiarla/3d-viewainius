@@ -30,9 +30,9 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
       ${naming ? `<input class="ren" maxlength="60" value="View ${saved.length + 1}">` : '<button class="vrow" data-a="save">+ Save this view</button>'}`;
     const inp = panel.querySelector('input'); if (!inp) return;
     inp.focus(); inp.select();
-    const done = ok => { if (!naming) return; naming = false; if (ok && inp.value.trim()) { active = 's' + saved.length; store([...saved, { name: inp.value.trim(), ...stage.getCamera() }]); } draw(); };
+    const done = ok => { if (!naming) return; naming = false; if (ok && inp.value.trim()) store({ add: { name: inp.value.trim(), ...stage.getCamera() } }); draw(); };
     inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
-    inp.onblur = () => done(false);
+    inp.onblur = () => done(true);   // as when a card is renamed: only Escape cancels
   }
   // which buttons have something switched on; Reset shows only when there is something to take back
   function drawBar() {
@@ -47,7 +47,7 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     const c = stage.look.cut; if (!c) { open = null; return draw(); }
     panel.innerHTML = `<div class="r"><span>Position</span><span><input class="num" type="number" step="any"> <small></small></span></div>
       <div class="track"><input type="range" min="0" max="1000"></div>
-      <div class="r"><span>Axis</span><span class="chips">${[['x', 'X side'], ['y', 'Y height'], ['z', 'Z depth']].map(([k, n]) => `<button class="chip" data-axis="${k}" aria-pressed="${c.axis === k}">${n}</button>`).join('')}</span></div>
+      <div class="chips axes">${[['x', 'X side'], ['y', 'Y height'], ['z', 'Z depth']].map(([k, n]) => `<button class="chip" data-axis="${k}" aria-pressed="${c.axis === k}">${n}</button>`).join('')}</div>
       <div class="chips"><button class="chip" data-a="movecut" title="Click a point on the model: the cut goes there">Move cut</button><button class="chip" data-a="flip" title="Show the other half">Flip</button><button class="chip" data-a="nocut">Remove cut</button></div>`;
     const [num, bar] = panel.querySelectorAll('input'), go = v => { const [a] = stage.look.range(stage.look.cut.axis); stage.setCut({ at: a + v }); };
     num.onchange = () => { if (num.value !== '' && Number.isFinite(+num.value)) go(+num.value / unit()[1]); num.blur(); sync(); }; num.onkeydown = e => { if (e.key === 'Enter') num.blur(); if (e.key === 'Escape') { num.value = ''; num.blur(); } e.stopPropagation(); };
@@ -63,18 +63,20 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     drawBar(); if (open !== 'section') return; const c = stage.look.cut; if (!c) { open = null; return draw(); }
     const [num, bar] = panel.querySelectorAll('input'), [a, b] = stage.look.range(c.axis), [u, k, d] = unit();
     if (document.activeElement !== num) num.value = +((c.at - a) * k).toFixed(d); num.nextElementSibling.textContent = u;
-    bar.value = (c.at - a) / (b - a || 1) * 1000; bar.parentElement.style.setProperty('--lo', '0%'); bar.parentElement.style.setProperty('--hi', bar.value / 10 + '%');
+    bar.value = (c.at - a) / (b - a || 1) * 1000; bar.parentElement.style.setProperty('--lo', bar.value / 10 + '%'); bar.parentElement.style.setProperty('--hi', '100%');
     panel.querySelectorAll('[data-axis]').forEach(x => x.setAttribute('aria-pressed', x.dataset.axis === c.axis));
   }
   function toggle(p) {
-    if (!stage.model) return; naming = false; open = open === p ? null : p;
-    if (open === 'section' && !stage.look.cut) stage.setCut({}); draw();
+    if (!stage.model) return; naming = false;
+    if (p === 'section' && open !== p && !stage.look.cut) stage.setCut({});   // before the panel opens: it shows the cut
+    open = open === p ? null : p; draw();
   }
-  function reset() { stage.setCut(null); stage.setSee(false); stage.setEdges(false); stage.setGrid(true); if (open === 'section') open = null; draw(); }
-  async function store(next) {
-    const before = saved, at = dir; saved = next;
-    const r = await fetch(`/api/views?path=${encodeURIComponent(at)}`, { method: 'POST', body: JSON.stringify(next) }).then(r => r.json()).catch(e => ({ error: e.message }));
-    if (r.error) { toast(`The view was not saved: ${r.error}`); if (dir === at) { saved = before; draw(); } }
+  function reset() { stage.setCut(null); stage.setSee(false); stage.setEdges(false); stage.setGrid(true); draw(); }
+  // the server adds or removes one view and answers with the list: another window may have saved views too
+  async function store(change) {
+    const at = dir, r = await fetch(`/api/views?path=${encodeURIComponent(at)}`, { method: 'POST', body: JSON.stringify(change) }).then(r => r.json()).catch(e => ({ error: e.message }));
+    if (r.error) return toast(`Saved views: ${r.error}`, 6000);
+    if (dir === at) { saved = r; active = change.add ? 's' + (r.length - 1) : null; if (!naming) draw(); }
   }
   function mark(key) { active = key; if (!naming) draw(); }
   bar.onclick = e => { const d = e.target.closest('button')?.dataset; if (!d) return; if ('reset' in d) reset(); else toggle(d.p); };
@@ -90,7 +92,7 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     if (d.a === 'edges') { stage.setEdges(!stage.look.edges); draw(); } if (d.a === 'grid') { stage.setGrid(!stage.gridOn); draw(); }
     if ('v' in d) onView(d.v);
     if ('s' in d) { const v = saved[+d.s]; stage.fly(v.pos, v.target); mark('s' + d.s); }
-    if ('x' in d) { active = null; store(saved.filter((_, i) => i !== +d.x)); draw(); } };
+    if ('x' in d) store({ remove: saved[+d.x] }); };
   function home() { if (stage.model) onView(views[0]?.key ?? ''); }
   function fit() { stage.lookFrom(); mark(null); }
 
@@ -113,10 +115,12 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     async build(path, key) {
       if (path !== dir) { dir = path; saved = []; naming = false; }
       views = stage.model.views; if (key !== undefined) active = key; if (!naming) draw();
-      const n = ++asked, list = await fetch(`/api/views?path=${encodeURIComponent(path)}`).then(r => r.json()).catch(() => []);
-      if (n === asked && path === getPath() && Array.isArray(list)) { saved = list; if (!naming) draw(); }
+      const n = ++asked, list = await fetch(`/api/views?path=${encodeURIComponent(path)}`).then(r => r.json()).catch(e => ({ error: e.message }));
+      if (n !== asked || path !== getPath()) return; if (list.error) return toast(`Saved views: ${list.error}`, 6000);
+      saved = list; if (!naming) draw();
     },
     moved(from, to) { if (dir === from) dir = to; },
+    redraw() { if (!naming) draw(); },
     show: mark,   // the app or Claude switched to one of the model's views
     close() { if (!settings.hidden) { settings.hidden = true; return true; } if (open) { open = null; draw(); return true; } return false; },
   };

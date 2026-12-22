@@ -23,10 +23,11 @@ export function actionFor(preset, e, moving = false) {
   return (e.shiftKey && p['shift' + cap(b)]) || (e.ctrlKey && p['ctrl' + cap(b)]) || p[b] || 'none';
 }
 // a wheel with steps, or fingers on a trackpad? Browsers don't say; the first event of a scroll gives it away.
-// 4.000244 is the smallest wheel step macOS reports.
+// macOS reports wheel steps as multiples of 4.000244; fingers give whole numbers.
 export function isWheel(e) {
   const w = e.wheelDeltaY || e.wheelDeltaX || 0, d = Math.abs(e.deltaY || e.deltaX);   // Shift turns a wheel step sideways
-  return e.deltaMode === 1 || (w !== 0 && w % 120 === 0) || Math.abs(d - 4.000244) < 1e-4 || (!(e.deltaX && e.deltaY) && d >= 50);
+  const n = Math.round(d / 4.000244), steps = n > 0 && !Number.isInteger(d) && Math.abs(d - n * 4.000244) < 1e-4 * n;
+  return e.deltaMode === 1 || (w !== 0 && w % 120 === 0) || steps || (!(e.deltaX && e.deltaY) && d >= 50);
 }
 
 export function createNavigation({ ctl, ACTION, el, canvas }) {
@@ -40,7 +41,7 @@ export function createNavigation({ ctl, ACTION, el, canvas }) {
   }, true);
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('wheel', e => {
-    if (e.nav) return;   // the one sent below
+    if (e.nav || e.target.closest?.('#napkin')) return;   // the one sent below; the sheet covers the model
     if (e.timeStamp - scroll.at > 150) scroll.wheel = isWheel(e); scroll.at = e.timeStamp;
     const p = PRESETS[preset], swipe = !e.ctrlKey && !scroll.wheel && (e.shiftKey ? p.shiftSwipe : p.swipe);
     ctl.mouseButtons.wheel = ACT[swipe || 'zoom'];
@@ -55,9 +56,9 @@ export function createNavigation({ ctl, ACTION, el, canvas }) {
   }
   // Safari's engine (the Mac app) reports a pinch as its own gesture, with the scale since it began.
   // camera-controls multiplies the distance by 0.95 for every 10 units of wheel: the logarithm turns a scale into that.
-  let scale = 1;
+  let scale = 1; const onSheet = e => e.target.closest?.('#napkin');
   el.addEventListener('gesturestart', e => { e.preventDefault(); scale = 1; });
-  el.addEventListener('gesturechange', e => { e.preventDefault(); if (!(e.scale > 0)) return;
+  el.addEventListener('gesturechange', e => { e.preventDefault(); if (!(e.scale > 0) || onSheet(e)) return;
     ctl.mouseButtons.wheel = ACT.zoom; send(e, 0, 10 * Math.log(e.scale / scale) / Math.log(0.95)); scale = e.scale; });
   return {
     turns: e => actionFor(preset, e, moving) === 'rotate',

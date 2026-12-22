@@ -237,12 +237,13 @@ export function createStage(el, { base = '/ws/' } = {}) {
     if (!keepCamera) goView(model.views[0]?.key, true);
     dirty = true; return report();
   }
-  function goView(key, instant, { cameraOnly = false } = {}) {   // cameraOnly: pictures move the camera, never the model's state
+  function goView(key, instant, { cameraOnly = false, quiet = cameraOnly } = {}) {   // quiet: the camera comes back after a picture   // cameraOnly: pictures move the camera, never the model's state
     const v = model?.views.find(v => v.key === key) || defaultView(model.box);
     if (!cameraOnly) { v.go?.(); hooks.changed?.(); }
-    fly(v.pos, v.target, instant);
+    fly(v.pos, v.target, instant, quiet);
   }
-  function fly(pos, target, instant) {
+  function fly(pos, target, instant, quiet) {
+    if (!quiet) hooks.flown?.();
     const smooth = !instant && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     ctl.setFocalOffset(0, 0, 0, false); const there = ctl.setLookAt(...pos, ...target, smooth); dirty = true;
     if (smooth) { gliding = true; there.then(() => { gliding = false; }); } else ctl.update(0);   // the promise also ends a flight to where the camera already is, which brings no 'rest'
@@ -333,7 +334,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
     const h = hitAt(clientX, clientY); if (!h) return null; if (!h.face) return h.point.toArray();
     const rc = R.domElement.getBoundingClientRect(), o = h.object, p = o.geometry.attributes.position, mx = o.matrixWorld.clone(), s = new THREE.Vector3(); let best = h.point, near = 12;
     if (o.isInstancedMesh) { const m = new THREE.Matrix4(); o.getMatrixAt(h.instanceId, m); mx.multiply(m); }
-    for (const i of [h.face.a, h.face.b, h.face.c]) { const v = new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(mx); s.copy(v).project(cam);
+    for (const i of [h.face.a, h.face.b, h.face.c]) { const v = new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(mx); s.copy(v).project(cam); if (s.z > 1) continue;   // behind the camera
       const d = Math.hypot((s.x + 1) / 2 * rc.width + rc.left - clientX, (1 - s.y) / 2 * rc.height + rc.top - clientY); if (d < near) { near = d; best = v; } }
     return best.toArray();
   }
@@ -353,7 +354,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   // how many pixels, right and down, one metre along the cut's axis is on the screen, at the arrow
   function along(c) { const a = grip.position.clone(), b = a.clone(), u = model.box.getSize(new THREE.Vector3()).length() / 100; b[c.axis] += u; a.project(cam); b.project(cam);
     return [(b.x - a.x) / 2 * el.clientWidth / u, -(b.y - a.y) / 2 * el.clientHeight / u]; }
-  function turnGrip() { if (!grip) return; const [x, y] = along(look.cut); grip.element.firstChild.style.transform = `rotate(${Math.atan2(y, x) + Math.PI / 2}rad)`; }
+  function turnGrip() { if (!grip || !look.cut) return; const [x, y] = along(look.cut); grip.element.firstChild.style.transform = `rotate(${Math.atan2(y, x) + Math.PI / 2}rad)`; }
   function setCut(c) { look.setCut(c); showGrip(); dirty = true; hooks.changed?.(); }
   function showMeasure(pts = [], text = '') {
     tools.children.slice().forEach(o => { tools.remove(o); o.element?.remove(); o.geometry?.dispose(); o.material?.dispose(); });
@@ -398,7 +399,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   // a picture of a named view as the user would see it (roof lifted etc.), then everything is put back
   async function snapshotView({ view, width, labels = true } = {}) {
     const cam = getCamera(), ctl = model.controls.map(c => [c.key, JSON.stringify(c.value)]), lay = [...model.layers].map(([k, L]) => [k, L.visible]);
-    goView(view, true); await new Promise(r => setTimeout(r, 60));
+    goView(view, true, { quiet: true }); await new Promise(r => setTimeout(r, 60));
     const out = snapshot({ width, labels });
     for (const [k, v] of ctl) { const c = model.controls.find(c => c.key === k); if (c && JSON.stringify(c.value) !== v) { const o = JSON.parse(v); await setControl(k, Array.isArray(o) ? o.join(',') : o); } }
     for (const [k, on] of lay) setLayer(k, on);
@@ -469,7 +470,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
 
   return { load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, look, setCut, setSee(on) { look.setSee(on); dirty = true; }, setEdges(on) { look.setEdges(on); dirty = true; }, setGrid(on) { gridOn = on; if (grid) grid.visible = on; dirty = true; }, get gridOn() { return gridOn; }, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
     get model() { return model; }, get labelsOn() { return labelsOn; }, get lang() { return lang; },
-    set onChanged(f) { hooks.changed = f; }, set onFrameError(f) { hooks.frameError = f; },
+    set onChanged(f) { hooks.changed = f; }, set onFlown(f) { hooks.flown = f; }, set onFrameError(f) { hooks.frameError = f; },
     enableControls(on) { ctl.enabled = on; }, THREE, scene, camera: cam, controls: ctl, renderer: R };
 }
 

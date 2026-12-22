@@ -260,13 +260,16 @@ test('move stops for an item used by a project of the same name or in a loop, an
   fs.writeFileSync(path.join(ws, proj.path, 'project.json'), '{ "name": "Barn", "notes": ["keep"], }');
   assert.equal(await move(proj.path), 409); assert.match(readWs(proj.path, 'project.json'), /keep/);
 });
-test('saved views: kept beside the model, moved with it, only positions are accepted', async () => {
-  const p = (await drop('viewed.glb', await boxGlb(), { to: 'projects' })).path, url = q => `${B}/api/views?path=${encodeURIComponent(q)}`, post = (q, v) => fetch(url(q), { method: 'POST', body: JSON.stringify(v) });
-  const v = { name: 'Door', pos: [1, 2, 3], target: [0, 0, 0] }; assert.deepEqual(await fetch(url(p)).then(r => r.json()), []);
-  assert.equal((await post(p, [{ ...v, extra: 1 }])).status, 200); assert.deepEqual(await fetch(url(p)).then(r => r.json()), [v]);
-  for (const bad of [{}, [{ name: 'x' }], [{ ...v, pos: [1, 2] }], [{ ...v, target: [1, 2, 'a'] }]]) assert.equal((await post(p, bad)).status, 400);
-  for (const bad of ['../out', 'projects', 'projects/none', p + '/imports']) assert.equal((await post(bad, [v])).status, 400);
-  const moved = await fetch(`${B}/api/move?path=${encodeURIComponent(p)}`, { method: 'POST' }).then(r => r.json()); assert.deepEqual(await fetch(url(moved.path)).then(r => r.json()), [v]);
+test('saved views: one at a time, kept beside the model, moved with it, never written over a damaged file', async () => {
+  const p = (await drop('viewed.glb', await boxGlb(), { to: 'projects' })).path, url = q => `${B}/api/views?path=${encodeURIComponent(q)}`, post = (q, v) => fetch(url(q), { method: 'POST', body: JSON.stringify(v) }), get = q => fetch(url(q)).then(r => r.json());
+  const v = { name: 'Door', pos: [1, 2, 3], target: [0, 0, 0] }, w = { ...v, name: 'Roof' }; assert.deepEqual(await get(p), []);
+  await Promise.all([post(p, { add: { ...v, extra: 1 } }), post(p, { add: w })]);   // two windows
+  assert.deepEqual((await get(p)).map(x => x.name).sort(), ['Door', 'Roof']); assert.deepEqual(await (await post(p, { remove: w })).json(), [v]);
+  for (const bad of [{}, null, [v], { add: { name: 'x' } }, { add: { ...v, pos: [1, 2] } }, { add: { ...v, target: [1, 2, 'a'] } }]) assert.equal((await post(p, bad)).status, 400);
+  for (const bad of ['../out', 'projects', 'projects/none', p + '/imports']) assert.equal((await post(bad, { add: v })).status, 400);
+  const moved = (await fetch(`${B}/api/move?path=${encodeURIComponent(p)}`, { method: 'POST' }).then(r => r.json())).path; assert.deepEqual(await get(moved), [v]);
+  const file = path.join(ws, moved, 'views.json'); fs.writeFileSync(file, '[{"name": "Door",}]'); assert.match((await get(moved)).error, /damaged/);
+  assert.equal((await post(moved, { add: w })).status, 409); assert.equal(fs.readFileSync(file, 'utf8'), '[{"name": "Door",}]');
 });
 
 test('elements: imported files are listed, a clicked one is told to Claude once, only a real one can be chosen', async () => {
