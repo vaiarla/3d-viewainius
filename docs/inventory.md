@@ -45,14 +45,14 @@ and why it does not fit before building another.
 | Geometry in a model | `kit.js` helpers (box, bb, pipe, run, disc, dome, tex, face, bake) |
 | Anything a model can call | `ctx` in `stage.js`; documented in `model.d.ts` and the plugin's `SKILL.md` (a test keeps them in step) |
 | A floating panel that collapses, with a one-line summary in its header | `panel(id, title, body, { sum, folded })` in `main.js` |
-| Floating cards the user drags, snaps and stacks (positions remembered) | `createCards(area)` in `cards.js`; the control cards are built by `buildControls()` in `main.js` |
+| Floating cards the user drags, snaps and stacks (positions remembered) | `createCards(area, dock)` in `cards.js` (dock: a card with a home outside the area, Info); the control cards are built by `buildControls()` in `main.js` |
 | Which heading a layer is listed under | the layer's `group` (`layer(key, name, { group })` in `stage.js`; underlays are `'plans'`) |
 | A short message to the user | `toast(msg, ms)` in `main.js` |
 | A modal (setup, plugins) | the `.pbox` / `.phd` markup and styles in `index.html` |
 | Buttons, chips, colours | the CSS variables and `.chip`, `.hbtn` classes at the top of `index.html`: no new colours |
 | The visible surface under a screen point (raw hit) / with where it was made in model.js | `hitAt()` / `stage.pick()` in `stage.js` |
 | A picture of the view | `stage.snapshot()` (current camera), `stage.snapshotView()` (a named view, state restored) |
-| Selecting and drawing on the view (pointing at parts of the model), Measure, Move, Zoom to box: the tools of the bottom bar | `markup.js` |
+| Selecting and drawing on the view (pointing at parts of the model), Measure, Move, Zoom to box: the tools of the bottom bar | `markup.js`; what belongs to one tool goes in its tray (`inTray()`), never in the bar: the bar keeps its size |
 | Which button or gesture turns, moves, zooms (sets of controls) | `PRESETS`, `actionFor()` in `navigation.js`; the user picks one in Settings (`viewbar.js`) |
 | Moving the camera from code | `stage.goView()` (a model's view), `lookFrom([x, y, z])` (whole model from a side), `fly(pos, target)`, `zoomToBox()`; never `ctl.setLookAt` directly |
 | The point under the mouse, on a corner when near one | `stage.snapPoint()` |

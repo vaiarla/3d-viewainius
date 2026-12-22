@@ -3,7 +3,7 @@
 // The same bar holds the tools that are not for Claude: Measure (M), and Move and Zoom to box in the menu of Select.
 // Every change is saved to workspace/.viewer/annotation.{json,png}; a Claude Code hook passes it on
 // with the next message (see bin/viewer context).
-export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onClaude, onSettings, onCut, toast }) {
+export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapkin, onClaude, onSettings, onCut, toast }) {
   let pointer = 'select', ends = [], length = '', frame = 0;   // pointer: what the first button does; ends: the measured points
   let mode = null, drawTool = 'arrow', sel = [], shapes = [], drawing = null, cam = null, hidden = false, sent = false;
   const cv = document.createElement('canvas'); cv.className = 'markup'; stageEl.append(cv);
@@ -115,26 +115,56 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
     img.toBlob(b => fetch('/api/annotation.png', { method: 'POST', body: b }), 'image/png');
   }
 
-  // ---------- the little bar under the view ----------
-  // the bar grows and shrinks with what it shows: animate the change of width, fade in what is new
-  function render() { const before = bar.offsetWidth, had = new Set([...bar.children].map(c => c.textContent)); fill(); const after = bar.offsetWidth;
-    if (before && before !== after) bar.animate([{ width: before + 'px' }, { width: after + 'px' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
-    for (const c of bar.children) if (!had.has(c.textContent)) c.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 220, delay: 60, fill: 'backwards' }); }
-  function fill() {
-    const n = sel.length, d = shapes.length;
-    bar.innerHTML = `<button class="chip" data-m="${pointer}" aria-pressed="${mode === pointer}" title="${pointer === 'move' ? 'Drag to move the model' : 'Select parts for Claude (S)'}">${pointer === 'move' ? 'Move' : '<u>S</u>elect'}</button><button class="chip more" data-a="menu" title="More pointer tools, settings"><svg width="10" height="10" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4"/></svg></button><button class="chip" data-m="measure" aria-pressed="${mode === 'measure'}" title="Measure between two points (M)"><u>M</u>easure</button><span class="sep"></span><button class="chip" data-m="draw" aria-pressed="${mode === 'draw'}" title="Draw arrows, circles and lines for Claude (D)"><u>D</u>raw</button><button class="chip" data-a="napkin" title="Sketch what you want on a blank sheet (N)"><u>N</u>apkin</button><button class="chip go" data-a="claude" title="Jump to Claude Code, the window where you type what you want. Starts it if it is not open.">Go to Claude</button>` +
-      (mode === 'measure' ? `<span class="sep"></span><span class="note">${length || (ends.length ? 'Click the second point' : 'Click the first point')}</span>` : mode === 'cut' ? '<span class="sep"></span><span class="note">Click where to cut</span>' : mode === 'box' ? '<span class="sep"></span><span class="note">Drag a box around what you want to see</span>' : '') +
-      (mode === 'draw' ? `<span class="sep"></span>${['arrow', 'circle', 'pen'].map(t => `<button class="chip" data-t="${t}" aria-pressed="${drawTool === t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}<button class="chip" data-a="undo">Undo</button>` : '') +
-      (n || d ? `<span class="sep"></span><span class="note">${[n && `${n} selected`, d && `${d} drawn`].filter(Boolean).join(' · ')} · ${sent ? 'Claude has seen this' : 'Claude sees this with your next message'}</span>` +
-        (n ? `<button class="chip" data-w="hide" title="Hide (H)">Hide</button><button class="chip" data-w="only" title="Show only this part (I)">${stage.look.only ? 'Show all' : 'Isolate'}</button><button class="chip" data-w="zoom" title="Zoom to it (Z)">Zoom to</button>` : '') +
-        (hidden ? `<button class="chip" data-a="restore">Back to drawing view</button>` : '') + `<button class="chip" data-a="clear">Clear</button>` : '');
+  // ---------- the bar under the view, and the tray that opens at the button in use ----------
+  // The bar always has the same buttons and the same size. What belongs to one tool opens in the tray at its button;
+  // how many marks Claude gets is the number on Go to Claude.
+  const chip = (attr, name, title = '', on) => `<button class="chip" ${attr}${title ? ` title="${title}"` : ''}${on == null ? '' : ` aria-pressed="${on}"`}>${name}</button>`;
+  bar.innerHTML = `<span class="split"><button class="chip" data-first></button><button class="chip" data-a="menu" title="More pointer tools, settings"><svg width="10" height="10" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4"/></svg></button></span>` +
+    chip('data-m="measure"', '<u>M</u>easure', 'Measure between two points (M)') + chip('data-m="draw"', '<u>D</u>raw', 'Draw arrows, circles and lines for Claude (D)') + chip('data-a="napkin"', '<u>N</u>apkin', 'Sketch what you want on a blank sheet (N)') +
+    '<span class="sep"></span><button class="chip go" data-a="claude">Go to Claude<b></b></button>';
+  const first = bar.querySelector('[data-first]'), go = bar.querySelector('.go'), count = go.querySelector('b');
+  function render() {
+    const n = sel.length, d = shapes.length, name = pointer === 'move' ? 'Move' : '<u>S</u>elect'; if (first.innerHTML !== name) first.innerHTML = name;
+    first.dataset.m = pointer; first.title = pointer === 'move' ? 'Drag to move the model' : 'Select parts for Claude (S)';
+    bar.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', mode === b.dataset.m));
+    if (n + d) count.textContent = n + d; count.classList.toggle('on', n + d > 0); count.classList.toggle('sent', sent);
+    go.title = (n + d ? `${[n && `${n} selected`, d && `${d} drawn`].filter(Boolean).join(', ')}: ${sent ? 'Claude has seen this' : 'Claude sees this with your next message'}. ` : '') + 'Jump to Claude Code, the window where you type what you want. Starts it if it is not open.';
+    fillTray(n, d);
   }
-  bar.onclick = e => { const b = e.target.closest('button'); if (!b) return;
+  // [the button it belongs to, what is in it]
+  function inTray(n, d) {
+    const note = t => `<span class="note">${t}</span>`, off = d ? '' : ' disabled', back = hidden && d ? chip('data-a="restore"', 'Back to drawing view') : '';
+    if (mode === 'measure') return ['measure', note(length ? `<b>${length}</b>` : ends.length ? 'Click the second point' : 'Click the first point')];
+    if (mode === 'cut') return [pointer, note('Click where to cut')];
+    if (mode === 'box') return [pointer, note('Drag a box around what you want to see')];
+    if (mode === 'draw') return ['draw', ['arrow', 'circle', 'pen'].map(t => chip(`data-t="${t}"`, t[0].toUpperCase() + t.slice(1), '', drawTool === t)).join('') + '<span class="sep"></span>' + chip('data-a="undo"' + off, 'Undo') + chip('data-a="cleardrawn"' + off, 'Clear')];
+    if (n) return [pointer, note(`<b>${n} selected</b>`) + chip('data-w="hide"', 'Hide', 'Hide (H)') + chip('data-w="only"', stage.look.only ? 'Show all' : 'Isolate', 'Show only this part (I)') + chip('data-w="zoom"', 'Zoom to', 'Zoom to it (Z)') + '<span class="sep"></span>' + back + chip('data-a="clearsel"', 'Clear', d ? 'Takes the selection back; the drawings stay (press D for them)' : '')];
+    if (d) return ['draw', note(`<b>${d} drawn</b>`) + back + chip('data-a="cleardrawn"', 'Clear')];
+    return mode === 'select' ? [pointer, note('Click a part. Shift + click adds one.')] : [];
+  }
+  let shown = '';
+  function fillTray(n, d) {
+    const [at, html] = inTray(n, d); tray.classList.toggle('on', !!at); if (!at) return;   // it fades out with what was in it
+    if (html !== shown) tray.innerHTML = shown = html;   // not rewritten without need: one of its buttons may be pressed right now
+    trayAt = at; placeTray();
+  }
+  let trayAt = null;
+  function placeTray() {
+    const b = trayAt && bar.querySelector(`[data-m="${trayAt}"]`); if (!b) return;
+    const area = stageEl.getBoundingClientRect(), r = b.getBoundingClientRect(), box = bar.getBoundingClientRect(), x = r.left + r.width / 2 - area.left, w = tray.offsetWidth;
+    const left = Math.max(12, Math.min(area.width - w - 12, x - w / 2)), under = box.top - area.top < 80;   // with an error message on screen the bar is at the top
+    tray.style.left = left + 'px'; tray.style.top = (under ? box.bottom - area.top + 8 : box.top - area.top - tray.offsetHeight - 8) + 'px';
+    tray.style.setProperty('--ox', x - left + 'px'); tray.classList.toggle('under', under);
+  }
+  new MutationObserver(placeTray).observe(document.querySelector('#err'), { attributeFilter: ['class'] });   // the bar makes room for an error message
+  new ResizeObserver(placeTray).observe(stageEl); new ResizeObserver(placeTray).observe(tray);
+  bar.onclick = tray.onclick = e => { const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.m) setMode(b.dataset.m); if (b.dataset.w) { parts(b.dataset.w); render(); }
     if (b.dataset.t) { drawTool = b.dataset.t; render(); }
     if (b.dataset.a === 'menu') showMenu(b);
     if (b.dataset.a === 'undo') { shapes.pop(); if (!shapes.length) cam = null; draw(); changed(); }
-    if (b.dataset.a === 'clear') clear();
+    if (b.dataset.a === 'clearsel') { sel = []; stage.clearSelection(); changed(); }
+    if (b.dataset.a === 'cleardrawn') { shapes = []; cam = null; hidden = false; draw(); changed(); }
     if (b.dataset.a === 'restore') restore();
     if (b.dataset.a === 'napkin') onNapkin();
     if (b.dataset.a === 'claude') onClaude(); };

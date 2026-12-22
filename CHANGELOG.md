@@ -3,6 +3,12 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.20 — 2026-12-22
+- The bottom bar keeps its size. The buttons of Draw, Select and Measure open at the button you clicked.
+- The number on **Go to Claude** is how many marks Claude gets with your next message.
+- **Info** is a card you can move. Drop it at the top right to put it back.
+- Views, Explode, Section and Display open and close smoothly. Elements no longer covers the bottom bar.
+
 ## 0.2.19 — 2026-12-22
 - New **Explode** (Shift + E): pull the parts of a model apart. A chair, a library item or an imported file stays in one piece. An animation waits while the parts are apart.
 - A selected part has **Hide** (H), **Isolate** (I, shows only this part; I again shows all) and **Zoom to** (Z).

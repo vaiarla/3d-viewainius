@@ -6,6 +6,7 @@ import { PRESETS } from './navigation.js';
 const SIDES = { Front: [0, 0, 1], Back: [0, 0, -1], Left: [-1, 0, 0], Right: [1, 0, 0], Top: [0, 1, 0] };
 
 export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath, esc, onView, moveCut, toast }) {
+  const shell = panel; panel = shell.firstElementChild;   // the shell slides open and shut, the panel is what is in it
   let views = [], saved = [], dir = null, active = null, open = null, naming = false, asked = 0;
 
   // ---------- the cube: turns with the camera, a click on a side looks from there ----------
@@ -19,9 +20,21 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
 
   // ---------- the panel ----------
   function draw() {
-    drawBar(); panel.hidden = !open; panel.classList.toggle('long', open === 'views'); cube.hidden = !stage.model || !(open === 'views' || kept()); turn();
-    if (!open) return;
-    if (open !== 'views') return open === 'section' ? drawSection() : open === 'explode' ? drawExplode() : drawDisplay();
+    if (open === 'section' && !stage.look.cut) open = null;
+    const was = shell.hidden ? 0 : shell.offsetHeight, turned = open !== drawn; drawn = open;
+    drawBar(); if (open) { slide?.cancel(); slide = null; shell.hidden = false; shell.classList.toggle('long', open === 'views'); } cube.hidden = !stage.model || !(open === 'views' || kept()); turn();
+    if (open) ({ views: drawViews, section: drawSection, explode: drawExplode, display: drawDisplay })[open]();
+    if (turned) glide(was);
+  }
+  // from the height it had to the height it needs; a shut panel is hidden when it has arrived
+  let drawn = null, slide = null;
+  function glide(was) {
+    const h = open ? shell.offsetHeight : 0; if (!was && !h) { if (!open) shell.hidden = true; return; }   // nothing to see, e.g. another tab is open
+    const at = (h, on) => ({ height: h + 'px', minHeight: 0, opacity: on ? 1 : 0, marginTop: on ? 0 : '-8px' });
+    slide?.cancel(); slide = shell.animate([at(was, was), at(h, h)], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    const mine = slide; mine.onfinish = () => { if (slide !== mine) return; slide = null; if (!open) shell.hidden = true; };
+  }
+  function drawViews() {
     const row = (attr, name, on, x = '') => `<div class="vr"><button class="vrow" ${attr} aria-pressed="${on}">${esc(name)}</button>${x}</div>`;
     panel.innerHTML = `<div class="vr"><button class="vrow" data-a="home">Home<kbd>0</kbd></button></div><div class="vr"><button class="vrow" data-a="fit">Fit<kbd>F</kbd></button></div>
       <button class="cbx" data-a="keep" aria-pressed="${kept()}"><i></i>Keep cube on screen</button>
@@ -34,18 +47,18 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
     inp.onblur = () => done(true);   // as when a card is renamed: only Escape cancels
   }
-  // which buttons have something switched on; Reset shows only when there is something to take back
+  // which buttons have something switched on; Reset is always there, so the bar keeps its size
   function drawBar() {
     const k = stage.look, shown = !!(k.see || k.edges || !stage.gridOn);
     if (!bar.children.length) bar.innerHTML = '<button class="chip" data-reset title="Everything back: parts, cut, display">Reset</button>' +
       [['views', 'Views', 'Views, view cube, saved views'], ['explode', 'Explode', 'Pull the parts apart (Shift + E)'], ['section', 'Section', 'Cut through the model (X)'], ['display', 'Display', 'See-through, edges, grid (Shift + T)']].map(([p, n, t]) => `<button class="chip" data-p="${p}" title="${t}">${n}</button>`).join('');
     const on = { explode: !!k.apart, section: !!k.cut, display: shown };   // the buttons stay the same elements: one may be pressed right now
-    for (const b of bar.children) { const p = b.dataset.p; if (!p) b.hidden = !(k.cut || k.apart || k.hiding || shown); else { b.classList.toggle('set', !!on[p]); b.setAttribute('aria-pressed', open === p); } }
+    for (const b of bar.children) { const p = b.dataset.p; if (!p) b.disabled = !(k.cut || k.apart || k.hiding || shown); else { b.classList.toggle('set', !!on[p]); b.setAttribute('aria-pressed', open === p); } }
   }
   // ---------- section: the position counts from the model's left, bottom or back edge ----------
   const unit = () => { const [a, b] = stage.look.range(stage.look.cut.axis); return b - a >= 1 ? ['m', 1, 3] : ['mm', 1000, 1]; };
   function drawSection() {
-    const c = stage.look.cut; if (!c) { open = null; return draw(); }
+    const c = stage.look.cut;
     panel.innerHTML = `<div class="r"><span>Position</span><span><input class="num" type="number" step="any"> <small></small></span></div>
       <div class="track"><input type="range" min="0" max="1000"></div>
       <div class="chips axes">${[['x', 'X side'], ['y', 'Y height'], ['z', 'Z depth']].map(([k, n]) => `<button class="chip" data-axis="${k}" aria-pressed="${c.axis === k}">${n}</button>`).join('')}</div>

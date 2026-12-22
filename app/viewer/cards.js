@@ -1,18 +1,22 @@
 // Floating cards the user can drag by their header and arrange in a row, a column or anywhere.
 // A dragged card snaps to the edges of the others and of the area; when a card opens or closes,
 // the cards stacked right under it move with it. Positions are remembered between sessions.
+// One card (dock) has a home outside the area, where the page lays it out. It leaves when dragged, and goes back when dropped there.
 const GAP = 8, EDGE = 12, SNAP = 12, KEY = 'cardpos';
 
-export function createCards(area) {
+export function createCards(area, dock) {
   // where each card belongs, [x, y, height], as the user left it. What is on screen may be squeezed into a smaller
   // window (fit), but only a drag or a stack moving changes this, so a small window never loses the arrangement.
   const pos = JSON.parse(localStorage.getItem(KEY) || '{}');
   const persist = () => localStorage.setItem(KEY, JSON.stringify(pos));
   let drag = null, dragged = false;
-  const cards = () => [...area.querySelectorAll(':scope > .ctl:not([hidden])')];
+  const cards = () => [...area.querySelectorAll(':scope > .ctl:not([hidden]):not(:empty)')];
   const put = (c, x, y) => { c.style.left = Math.round(x) + 'px'; c.style.top = Math.round(y) + 'px'; };
   // keep a card inside the area, a margin from its edges (or at least its header showing in a small window)
   const fit = (c, x, y) => [Math.max(0, Math.min(area.clientWidth - c.offsetWidth - EDGE, Math.max(EDGE, x))), Math.max(0, Math.min(area.clientHeight - 40, Math.max(EDGE, y)))];
+  const home = dock.parentElement;
+  // where the docked card would be: under the last thing in its home. [left, top]
+  const homeAt = c => { const last = [...home.children].filter(o => o !== c && o.offsetHeight).pop(); return [area.clientWidth - c.offsetWidth - EDGE, last ? last.getBoundingClientRect().bottom - area.getBoundingClientRect().top + GAP : EDGE]; };
   const show = c => put(c, ...fit(c, pos[c.id][0], pos[c.id][1]));
   const clamp = c => put(c, ...fit(c, c.offsetLeft, c.offsetTop));
 
@@ -35,6 +39,7 @@ export function createCards(area) {
   // place the cards after the panel was (re)drawn: where they belong first (a card that is now taller or shorter,
   // e.g. another model with more layers, moves the cards under it), then new ones in a column on the left
   function layout() {
+    if (pos[dock.id] && dock.parentElement !== area) area.append(dock);
     // the View card became the Views panel (0.2.17): the cards that were stacked under it close the gap
     const gone = pos['ctl-view']; if (gone) { push(gone, gone[2] ?? 0, -GAP, 240); delete pos['ctl-view']; }
     const all = cards(), known = all.filter(c => pos[c.id]).sort((a, b) => pos[a.id][1] - pos[b.id][1]);
@@ -47,31 +52,36 @@ export function createCards(area) {
     persist();
   }
 
-  area.addEventListener('pointerdown', e => {
+  const grab = e => {
     const h = e.target.closest('.ctl > .ph'); if (!h || e.button !== 0) return;
-    const c = h.parentElement; drag = { c, h, id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: c.offsetLeft, oy: c.offsetTop, moved: false };
-  });
+    const c = h.parentElement, r = c.getBoundingClientRect(), a = area.getBoundingClientRect(); drag = { c, h, id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: r.left - a.left, oy: r.top - a.top, moved: false };
+  };
+  area.addEventListener('pointerdown', grab); home.addEventListener('pointerdown', grab);
   addEventListener('pointermove', e => {
     if (!drag || e.pointerId !== drag.id) return; const { c } = drag;
-    if (!drag.moved) { if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return; drag.moved = true; c.classList.add('drag'); drag.h.setPointerCapture(e.pointerId); }
+    if (!drag.moved) { if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return; drag.moved = true; if (c.parentElement !== area) area.append(c); c.classList.add('drag'); drag.h.setPointerCapture(e.pointerId); }
     let x = drag.ox + e.clientX - drag.sx, y = drag.oy + e.clientY - drag.sy;
     const w = c.offsetWidth, h = c.offsetHeight, xs = [EDGE, area.clientWidth - w - EDGE], ys = [EDGE, area.clientHeight - h - EDGE];
     for (const o of cards()) if (o !== c) {
       xs.push(o.offsetLeft, o.offsetLeft + o.offsetWidth + GAP, o.offsetLeft - w - GAP);
       ys.push(o.offsetTop, o.offsetTop + o.offsetHeight + GAP, o.offsetTop - h - GAP);
     }
+    if (c === dock) ys.push(homeAt(c)[1]);
     const near = (v, list) => list.reduce((b, s) => Math.abs(s - v) < Math.abs(b - v) ? s : b, Infinity);
     const nx = near(x, xs), ny = near(y, ys); if (Math.abs(nx - x) < SNAP) x = nx; if (Math.abs(ny - y) < SNAP) y = ny;
     put(c, x, y); clamp(c);
   });
   const end = e => {
     if (!drag || e.pointerId !== drag.id) return;
-    if (drag.moved) { const c = drag.c; c.classList.remove('drag'); pos[c.id] = [c.offsetLeft, c.offsetTop, c.offsetHeight]; persist(); dragged = true; setTimeout(() => dragged = false); }
+    if (drag.moved) { const c = drag.c; c.classList.remove('drag'); const [hx, hy] = homeAt(c);
+      if (c === dock && Math.abs(c.offsetLeft - hx) < 2 && c.offsetTop < hy + 40) { delete pos[c.id]; watch.unobserve(c); c.style.left = c.style.top = ''; home.append(c); }
+      else { pos[c.id] = [c.offsetLeft, c.offsetTop, c.offsetHeight]; watch.observe(c); }
+      persist(); dragged = true; setTimeout(() => dragged = false); }
     drag = null;
   };
   addEventListener('pointerup', end); addEventListener('pointercancel', end);
   // a drag ends with a click on the header: it must not open or close the card
-  area.addEventListener('click', e => { if (dragged && e.target.closest('.ctl > .ph')) { e.stopPropagation(); e.preventDefault(); dragged = false; } }, true);
+  addEventListener('click', e => { if (dragged && e.target.closest('.ctl > .ph')) { e.stopPropagation(); e.preventDefault(); dragged = false; } }, true);
   addEventListener('resize', () => cards().forEach(c => pos[c.id] && show(c)));
 
   return { layout };
