@@ -1,0 +1,30 @@
+#!/bin/zsh
+# After a GitHub release: puts the new version on viewainius.com through a pull request in vaiarla/viewainius-website.
+# It never merges: the owner does. Run: bin/update-website            opens the pull request
+#                                       bin/update-website --dry-run  only shows what would change
+set -e
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; V="$(cat "$ROOT/VERSION")"
+APP_REPO=vaiarla/3d-viewainius; SITE_REPO=vaiarla/viewainius-website
+if [ "$1" != --dry-run ]; then   # the site must not name a version nobody can download, nor link to a file that is not there
+  [ "$(gh release view -R $APP_REPO --json tagName -q .tagName)" = "v$V" ] || { echo "v$V is not the latest release on GitHub: publish it first"; exit 1; }
+  gh release view "v$V" -R $APP_REPO --json assets -q '.assets[].name' | grep -qx "3D-Viewainius.dmg" || { echo "release v$V has no 3D-Viewainius.dmg (the fixed name the download button uses): attach it first"; exit 1; }
+fi
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+gh repo clone $SITE_REPO "$T/site" -- -q --depth 1; cd "$T/site"
+BASE="$(git branch --show-current)"
+OLD="$(node -e 'const m = require("fs").readFileSync("public/index.html", "utf8").match(/"softwareVersion": "([\d.]+)"/); if (!m) process.exit(1); console.log(m[1])')" || { echo "no softwareVersion in public/index.html"; exit 1; }
+[ "$OLD" != "$V" ] || { echo "the website already says $V"; exit 0; }
+node -e 'const fs = require("fs"), [old, v] = process.argv.slice(1), now = new Date();
+  const month = now.toLocaleString("en-US", { month: "long", year: "numeric" }), day = now.toISOString().slice(0, 10);
+  const whole = new RegExp("(?<![\\d.])" + old.replaceAll(".", "\\.") + "(?!\\.?\\d)", "g");
+  for (const f of ["public/index.html", "public/llms.txt"]) {
+    const s = fs.readFileSync(f, "utf8"), n = (s.match(whole) || []).length;
+    if (!n) { console.error(`${f}: version ${old} not found`); process.exit(1); }
+    fs.writeFileSync(f, s.replace(whole, v).replace(/(Current version: [\d.]+) \([^)]*\)/, `$1 (${month})`)); console.log(`${f}: ${n} place(s)`);
+  }
+  const map = "public/sitemap.xml"; fs.writeFileSync(map, fs.readFileSync(map, "utf8").replace(/(viewainius\.com\/<\/loc><lastmod>)[\d-]+/, `$1${day}`));' "$OLD" "$V"
+if [ "$1" = --dry-run ]; then git --no-pager diff --word-diff=porcelain -U0 | grep -E '^[-+][^-+]'; exit 0; fi
+git switch -q -c "version-$V"
+git commit -qam "Version $V"
+git push -q -u origin "version-$V"
+gh pr create -R $SITE_REPO --base "$BASE" --head "version-$V" --title "Version $V" --body "The app's release v$V is out: https://github.com/$APP_REPO/releases/tag/v$V. Made by \`bin/update-website\` in the app's repository."

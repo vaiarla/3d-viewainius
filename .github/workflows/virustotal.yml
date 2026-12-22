@@ -18,6 +18,6 @@ jobs:
         with:
           vt_api_key: ${{ secrets.VT_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          files: \.dmg$
+          files: 3D-Viewainius-.*\.dmg$ # not 3D-Viewainius.dmg: that is the same file under a fixed name
           update_release_body: true
           request_rate: 4
