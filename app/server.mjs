@@ -6,7 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { pluginList, installPlugin, importFile, importNotes, newProject, freeId, importing, unplaced } from './imports.mjs';
+import { pluginList, installPlugin, importFile, importNotes, newProject, freeId, importing, elements, measure } from './imports.mjs';
 import { randomUUID } from 'node:crypto';
 import { APP, ASSETS, SUPPORT, PORT, DEFAULT_WS, DONATE_URL, VERSION, RELEASES_PAGE, RELEASES_API, CASK, workspace, scaffold, readConfig, writeConfig } from './paths.mjs';
 import { mcpHandler } from './mcp.mjs';
@@ -179,7 +179,7 @@ function useWorkspace(ws) {
   current = readJSON(path.join(OUT, 'state.json'))?.open || null;
   wsWatch?.close();
   wsWatch = fs.watch(WS, { recursive: true }, (_e, f) => {
-    if (!f || f.startsWith('.viewer') || f.includes('.DS_Store') || /(^|\/)thumb\.png$/.test(f)) return;
+    if (!f || f.startsWith('.viewer') || f.includes('.DS_Store') || /(^|\/)(plan-)?thumb\.png$/.test(f)) return;
     changed.add(f.split(path.sep).join('/'));
     clearTimeout(timer); timer = setTimeout(() => { send({ type: 'change', paths: [...changed] }); changed = new Set(); }, 120);
   });
@@ -207,6 +207,18 @@ function napkinText(consume) {
   return `[3D Viewainius] The user drew a napkin sketch of what they want${n.path ? ` (open model: ${path.join(WS, n.path)})` : ''}: ${png} (read it).\n`
     + `It is a rough hand drawing, not to scale; markers are ${NAPKIN_INKS}, and the user may mean something by the colours. `
     + 'Say in a few words what you understand from it, ask about anything you cannot tell (sizes, which view it shows, what a shape stands for), then build it.\n';
+}
+// ---- the element the user clicked in the Elements list: told to Claude once per click, like the marks ----
+function elementText(consume) {
+  const e = readJSON(path.join(OUT, 'element.json')); if (!e) return '';
+  const seenFile = path.join(OUT, 'element.seen'), seen = fs.existsSync(seenFile) ? fs.readFileSync(seenFile, 'utf8') : '';
+  if (consume && seen === e.at) return '';
+  if (consume) { fs.writeFileSync(seenFile, e.at); send({ type: 'element-seen' }); }
+  const m = v => v.map(x => +x.toFixed(4)).join(', ');
+  return `[3D Viewainius] The user selected the element "${e.name}" in the Elements list of ${path.join(WS, e.path)}: `
+    + (e.item ? `library item ${e.item}, placed with \`place('${e.item}', { at, rot })\`.` : e.kind === 'plan' ? `a 2D plan, loaded with \`underlay('${e.file}')\`.` : `an imported model, loaded with \`loadGLB('${e.file}')\`.`)
+    + (e.size ? ` Size [${m(e.size)}] m (width, height, depth); position (${m(e.offset)}) puts the centre of its front bottom edge at 0, 0, 0.` : '')
+    + ' "This element" or "the selected model" in their message means this one.\n';
 }
 function contextText(consume) {
   const a = readJSON(path.join(OUT, 'annotation.json')); if (!a) return '';
@@ -243,7 +255,7 @@ http.createServer(async (req, res) => {
       let e = {}; try { e = JSON.parse((await body(req)).toString()) || {}; } catch {}
       if (!forThisWorkspace(e.cwd)) { res.writeHead(200); return res.end(''); }
       claudeEvent({ ...e, hook_event_name: 'UserPromptSubmit' }, u.searchParams.get('v') === '2');
-      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(importNotes(OUT, true) + napkinText(true) + contextText(true));
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(importNotes(OUT, true) + napkinText(true) + elementText(true) + contextText(true));
     }
     if (p === '/api/claude/event' && req.method === 'POST') {   // the plugin's other hooks: session start and end, waiting, finished, failed
       try { claudeEvent(JSON.parse((await body(req, 65536)).toString())); } catch {}
@@ -315,7 +327,6 @@ http.createServer(async (req, res) => {
       if (!abs || !name || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'bad path or name' });
       const meta = readJSON(f) || { id: path.basename(abs) }; meta.name = name; fs.writeFileSync(f, JSON.stringify(meta, null, 2) + '\n'); return json(res, 200, { ok: true, name });
     }
-    if (p === '/api/unplaced') { const rel = u.searchParams.get('path') || ''; return json(res, 200, /^projects\/[^/.][^/]*$/.test(rel) && inside(WS, rel) ? unplaced(WS, rel) : []); }
     if (p === '/api/move' && req.method === 'POST') {   // library item <-> project: renames the folder and its json, copies and deletes nothing
       const rel = u.searchParams.get('path') || '', abs = inside(WS, rel);
       if (!abs || !/^(library\/items|projects)\/[^/.][^/]*$/.test(rel) || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'can only move a library item or a project' });
@@ -334,7 +345,7 @@ http.createServer(async (req, res) => {
       fs.writeFileSync(path.join(dest, now), JSON.stringify(meta, null, 2) + '\n');
       // what Claude has not read yet (drops, marks, napkin) must name the new folder
       const old = new RegExp(`${rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g');
-      for (const f of ['imports.json', 'annotation.json', 'napkin.json'].map(n => path.join(OUT, n)).filter(fs.existsSync)) { const s = fs.readFileSync(f, 'utf8'), n = s.replace(old, () => to); if (n !== s) fs.writeFileSync(f, n); }
+      for (const f of ['imports.json', 'annotation.json', 'napkin.json', 'element.json'].map(n => path.join(OUT, n)).filter(fs.existsSync)) { const s = fs.readFileSync(f, 'utf8'), n = s.replace(old, () => to); if (n !== s) fs.writeFileSync(f, n); }
       if (current === rel) { send({ type: 'moved', from: rel, to }); setOpen(to); }   // 'moved' first: the viewer keeps the marks
       return json(res, 200, { ok: true, path: to });
     }
@@ -368,7 +379,7 @@ http.createServer(async (req, res) => {
       catch (e) { send({ type: 'import', name, stage: 'error', error: e.message }); return json(res, 422, { error: e.message }); }
     }
     if (p === '/api/context') {   // text for Claude Code; ?consume=1 only returns it once (used by the prompt hook)
-      const c = u.searchParams.get('consume') === '1', txt = importNotes(OUT, c) + napkinText(c) + contextText(c);
+      const c = u.searchParams.get('consume') === '1', txt = importNotes(OUT, c) + napkinText(c) + elementText(c) + contextText(c);
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); return res.end(txt);
     }
     if (p === '/api/cmd') {   // /api/cmd?type=view&key=front  |  /api/cmd?type=tab&name=library
@@ -385,8 +396,26 @@ http.createServer(async (req, res) => {
       const file = path.join(OUT, 'screenshot.png'); fs.writeFileSync(file, await body(req));
       pendingShots.get(u.searchParams.get('id'))?.(file); return json(res, 200, { file });
     }
+    if (p === '/api/elements') {   // a project's imported files, and which element is selected
+      const rel = u.searchParams.get('path') || '', e = readJSON(path.join(OUT, 'element.json')), ok = /^projects\/[^/.][^/]*$/.test(rel) && inside(WS, rel);
+      return json(res, 200, { files: ok ? elements(WS, rel) : [], selected: ok && e?.path === rel ? e.item || e.file : null });
+    }
+    if (p === '/api/element' && req.method === 'POST') {   // { path, item | file, name }: the element the user clicked
+      let e = {}; try { e = JSON.parse((await body(req)).toString()) || {}; } catch {}
+      const f = !e.item && /^projects\/[^/.][^/]*$/.test(e.path || '') && inside(WS, e.path) ? elements(WS, e.path).find(x => x.file === e.file) : null;
+      if (!f && !list().items.some(x => x.id === e.item)) return json(res, 400, { error: 'no such element' });
+      const doc = { path: e.path, name: String(e.name || f?.name || e.item), ...(f ? { file: f.file, kind: f.kind } : { item: e.item }), at: new Date().toISOString() };
+      const save = () => fs.writeFileSync(path.join(OUT, 'element.json'), JSON.stringify(doc, null, 2)); save();
+      if (f?.kind === 'model') try { Object.assign(doc, await measure(path.join(WS, e.path, f.file))); if (readJSON(path.join(OUT, 'element.json'))?.at === doc.at) save(); } catch {}   // the size helps, but is not needed
+      return json(res, 200, { ok: true });
+    }
+    if (p === '/api/element' && req.method === 'DELETE') { fs.rmSync(path.join(OUT, 'element.json'), { force: true }); return json(res, 200, { ok: true }); }
     if (p === '/api/thumb' && req.method === 'POST') {
-      const abs = inside(WS, u.searchParams.get('path') || '');
+      const rel = u.searchParams.get('path') || '', abs = inside(WS, rel), file = u.searchParams.get('file');
+      if (file) {   // the picture of an imported file
+        const e = abs && /^projects\/[^/.][^/]*$/.test(rel) && elements(WS, rel).find(x => x.file === file); if (!e) return json(res, 400, { error: 'bad path' });
+        fs.writeFileSync(path.join(abs, path.dirname(file), e.kind === 'plan' ? 'plan-thumb.png' : 'thumb.png'), await body(req)); return json(res, 200, { ok: true });
+      }
       if (!abs || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'bad path' });
       fs.writeFileSync(path.join(abs, 'thumb.png'), await body(req)); return json(res, 200, { ok: true });
     }

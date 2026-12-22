@@ -105,7 +105,9 @@ export default async function build(ctx) {
 
 ## Imports
 
-The tab a file is dropped on decides where it goes: Preview = into the open project, Library = a new library item (models only), Projects = a new project. The `import` tool takes the same choice as `to`. In a new item or project the file is already shown; in a project that has a model the app shows it in front of the model, labelled "not placed yet", until `model.js` loads it: place it where the user wants it. If the user does not want it, delete `imports/<name>/unplaced.json`; the file itself stays.
+The tab a file is dropped on decides where it goes: Preview = into the open project, Library = a new library item (models only), Projects = a new project. The `import` tool takes the same choice as `to`. In a new item or project the file is already shown; in a project that has a model it only shows in the Elements list: place it where the user wants it.
+
+**Elements list:** the library items a project uses and its imported files. The user clicks one (you are told which, with its size) or calls it by its name: `status` lists them as `elements`, with the `item` for `place()` or the `file` for `loadGLB()` / `underlay()`. To put one imported model in several places ("replace all doors with this one"), load it once and add `.clone()`s; keep each old part's position, turn and opening size, and say so when the new one does not fit.
 
 - **GLB** is saved as `imports/<name>/source.glb`. The note gives its size and the position that puts its front bottom centre at the origin. Compare the size with the real product.
 - **DWG/DXF** dropped on the window (or the `import` tool) become `imports/<name>/underlay.{json,bin}` in the open project, or a new project that already shows the plan. `underlay.json` lists its layers, size and units: use `only`/`hide` to pick layers.

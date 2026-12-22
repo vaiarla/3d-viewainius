@@ -33,7 +33,6 @@ and why it does not fit before building another.
 | The app's version | `VERSION` in `paths.mjs` (reads the `VERSION` file); the viewer gets it from `/api/info` |
 | Import a file of any supported kind | `importFile()` in `imports.mjs` (one entry point for drop, CLI and Claude's tool; `to` = the tab: preview, library, projects) |
 | Write the first `model.js` and `item.json` around an imported file | `importers/scaffold.mjs`; size and origin of a GLB: `importers/measure-glb.mjs` |
-| Dropped files that no model.js loads yet (shown in front of the model) | `unplaced()` in `imports.mjs`, drawn at the end of `buildInto()` in `viewer/stage.js` |
 | A folder name nothing uses yet | `freeId()` in `imports.mjs` |
 | Move an item or project between Library and Projects | `POST /api/move` in `server.mjs` |
 | A reader for a closed format (licence, terms, install) | an entry in `PLUGINS` in `imports.mjs` |
@@ -54,6 +53,8 @@ and why it does not fit before building another.
 | The visible surface under a screen point (raw hit) / with where it was made in model.js | `hitAt()` / `stage.pick()` in `stage.js` |
 | A picture of the view | `stage.snapshot()` (current camera), `stage.snapshotView()` (a named view, state restored) |
 | Selecting and drawing on the view (pointing at parts of the model) | `markup.js` |
+| The Elements list (used library items and imported files) and which one the user selected | `elements()` in `imports.mjs`, `buildElements()` in `viewer/main.js`, told to Claude by `elementText()` in `server.mjs` |
+| A small picture of one imported file | `stage.picture()` |
 | A blank sheet to sketch on (the napkin) | `napkin.js`, drawing by the `signature_pad` library; told to Claude by `napkinText()` in `server.mjs` |
 
 ## Outside the app

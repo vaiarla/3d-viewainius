@@ -77,6 +77,16 @@ export function newProject(WS) {
 //   'preview'  into the project the preview shows (target); a new project when it shows none
 //   'library'  a new library item (models only)      'projects'  always a new project
 // Without `to` (Claude's import tool): as 'preview', but STEP becomes a library item.
+export const measure = async glb => JSON.parse(await run(process.execPath, [path.join(APP, 'importers/measure-glb.mjs'), glb]));   // { size, offset } in metres
+// the imported files a project can load, one entry per file. Whether model.js really loads one is known only after a build (stage.report().loaded)
+export function elements(WS, dir) {
+  const home = path.join(WS, dir, 'imports'), age = f => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } }; if (!has(home)) return [];
+  return fs.readdirSync(home).sort().flatMap(d => ['model.glb', 'source.glb', 'underlay.json'].filter(f => has(path.join(home, d, f))).map(f => {
+    const plan = f === 'underlay.json', thumb = path.join(home, d, plan ? 'plan-thumb.png' : 'thumb.png');
+    return { name: d, kind: plan ? 'plan' : 'model', file: `imports/${d}/${f}`, thumb: age(thumb) > age(path.join(home, d, f)) ? `imports/${d}/${path.basename(thumb)}?t=${age(thumb) | 0}` : null };
+  }));
+}
+
 const busy = [];   // folders an import is still writing into: they must not move
 export const importing = dir => busy.includes(dir);
 export async function importFile(o) {
@@ -113,7 +123,7 @@ async function importInto({ WS, OUT, buf, name, target, to, send, hold }) {
   const isFresh = () => { const f = path.join(WS, dir, 'model.js'); return !has(f) || untouched(f); };
   let fresh = isFresh();
   const what = library ? 'library item' : 'project';
-  const beside = file => fs.writeFileSync(path.join(idir, UNPLACED), JSON.stringify({ name: title, file }));   // written last: the viewer then shows the file in front of the model
+  const placed = !fresh && fs.readFileSync(path.join(WS, dir, 'model.js'), 'utf8').includes(`${rel}/underlay.json`);   // a newer version of a plan the model already loads
 
   if (kind === 'glb' || kind === 'step') {
     let file = `${rel}/source.glb`, size = null, offset = null, check = '';
@@ -124,11 +134,11 @@ async function importInto({ WS, OUT, buf, name, target, to, send, hold }) {
         size = Object.values(JSON.parse(fs.readFileSync(path.join(idir, 'import-report.json'), 'utf8')).size_mm).map(v => v / 1000);   // the report, not the output: libraries print there too
       } catch (e) { fs.rmSync(idir, { recursive: true, force: true }); undo(); throw e; }
       check = ' Check its size and up axis against the datasheet (STEP up axis varies by supplier).';
-    } else try { ({ size, offset } = JSON.parse(await run(process.execPath, [path.join(APP, 'importers/measure-glb.mjs'), src]))); }
+    } else try { ({ size, offset } = await measure(src)); }
     catch { check = ' Its size could not be measured: check it, and where its origin is.'; }   // the viewer may still load it
-    fresh = isFresh(); if (fresh) starter(modelCode({ from: name, rel: file, size, offset }), size); else beside(file);
+    fresh = isFresh(); if (fresh) starter(modelCode({ from: name, rel: file, size, offset }), size);
     return note(OUT, { name, kind, path: dir, created, shown: fresh, file: `${dir}/${file}`,
-      summary: (fresh ? `${what} ${dir} shows it` : `saved in ${dir}; not placed yet (the app shows it in front of the model until model.js loads it): add \`const g = await loadGLB('${file}')\` to ${dir}/model.js and set g.position` + (offset ? ` (g.position.set(${offset.map(v => +v.toFixed(4)).join(', ')}) puts the centre of its front bottom edge at 0, 0, 0)` : ''))
+      summary: (fresh ? `${what} ${dir} shows it` : `saved in ${dir}; not placed yet: add \`const g = await loadGLB('${file}')\` to ${dir}/model.js and set g.position` + (offset ? ` (g.position.set(${offset.map(v => +v.toFixed(4)).join(', ')}) puts the centre of its front bottom edge at 0, 0, 0)` : ''))
         + (size ? `. Size ${size.map(v => +v.toFixed(3)).join(' × ')} m (width × height × depth).` : '.') + check });
   }
   if (fresh && kind === 'skp') starter(`// ${title}: started from a dropped SketchUp file. Its report (${rel}/sketchup-report.json) has the sizes: redraw from it.\nexport default async function build({ kit, layer }) {\n  const g = layer('main', 'Model');\n  kit.bb(-0.5, 0, -1, 0.5, 0.05, 0, kit.M('#cfcac2'), g);   // placeholder slab until it is redrawn\n}\n`);
@@ -138,11 +148,11 @@ async function importInto({ WS, OUT, buf, name, target, to, send, hold }) {
     try { await run(process.execPath, ['--max-old-space-size=8192', path.join(APP, 'importers/dxf.mjs'), src, idir], { env }); }
     catch (e) { undo(); throw e; }
     const m = JSON.parse(fs.readFileSync(path.join(idir, 'underlay.json'), 'utf8'));
-    fresh = isFresh(); if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title)); else beside(`${rel}/underlay.json`);
+    fresh = isFresh(); if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title));
     const shown = m.layers.filter(l => l.visible);
-    return note(OUT, { name, kind, path: dir, created, shown: fresh, file: `${dir}/${rel}/underlay.json`,
+    return note(OUT, { name, kind, path: dir, created, placed, shown: fresh, file: `${dir}/${rel}/underlay.json`,
       summary: `2D plan ${m.size_m.join(' × ')} m (units ${m.units}), ${m.segments} line segments, ${shown.length} of ${m.layers.length} layers shown, ${m.texts.length} texts`
-        + (fresh ? `; project ${dir} already shows it` : `; not placed yet (the app shows it in front of the model until model.js loads it): add \`await underlay('${rel}/underlay.json', { at: [x, 0, z], rot })\` to ${dir}/model.js`)
+        + (fresh ? `; project ${dir} already shows it` : placed ? '; it replaced the earlier version that model.js already loads' : `; not placed yet: add \`await underlay('${rel}/underlay.json', { at: [x, 0, z], rot })\` to ${dir}/model.js`)
         + `. Main layers: ${shown.slice(0, 8).map(l => `${l.name} (${l.segments})`).join(', ')}.` + (m.warnings.length ? ` Warnings: ${m.warnings.join('; ')}` : '') });
   }
   if (kind === 'picture') {   // a scan, photo, screenshot or PDF of a plan: shown flat on the ground like a drawn plan, at an assumed size
@@ -156,10 +166,10 @@ async function importInto({ WS, OUT, buf, name, target, to, send, hold }) {
     }
     const size_m = [PICTURE_ASSUMED_WIDTH_M, +(PICTURE_ASSUMED_WIDTH_M * px.height / px.width).toFixed(3)];
     fs.writeFileSync(path.join(idir, 'underlay.json'), JSON.stringify({ kind: 'picture', source: name, image, px: [px.width, px.height], size_m, scale: 'assumed', layers: [], texts: [], warnings: [] }, null, 2));
-    fresh = isFresh(); if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title)); else beside(`${rel}/underlay.json`);
-    return note(OUT, { name, kind: pdf ? 'pdf' : 'picture', path: dir, created, shown: fresh, file: `${dir}/${rel}/underlay.json`,
+    fresh = isFresh(); if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title));
+    return note(OUT, { name, kind: pdf ? 'pdf' : 'picture', path: dir, created, placed, shown: fresh, file: `${dir}/${rel}/underlay.json`,
       summary: `${pdf ? 'PDF (first page only, as a picture)' : 'picture'} ${px.width} × ${px.height} px: read ${dir}/${rel}/${pdf ? 'source.pdf' : image} to see what it shows`
-        + (fresh ? `; project ${dir} already shows it flat on the ground` : `; not placed yet (the app shows it in front of the model until model.js loads it): add \`await underlay('${rel}/underlay.json', { at: [x, 0, z], rot, width })\` to ${dir}/model.js`)
+        + (fresh ? `; project ${dir} already shows it flat on the ground` : placed ? '; it replaced the earlier version that model.js already loads' : `; not placed yet: add \`await underlay('${rel}/underlay.json', { at: [x, 0, z], rot, width })\` to ${dir}/model.js`)
         + `. It has no scale: it is shown ${PICTURE_ASSUMED_WIDTH_M} m wide as a guess. Do not build on that guess. Find a dimension written on it (use the longest, check with a second). If there is none, tell the user the drawing has no dimensions and ask whether they know one or can measure one (a wall, a window, a door), and to mark it with D any way they like. Read the mark for what they mean (an arrow at a wall means that wall, corner to corner); if they gave no number, ask for it. Then set underlay's { width } in metres (current width x real length / the same length at the current scale). Steps: the skill's "A plan with no scale".` });
   }
   if (kind === 'skp') {
@@ -188,19 +198,6 @@ export async function skpReport(src, out, say = () => {}) {
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   if (!has(out)) throw new Error('no report after 10 minutes: SketchUp may be waiting on a window (welcome, sign-in, licence)');
-}
-
-// files dropped into a project that its model.js does not load yet: the viewer shows them in front of the model.
-// Once model.js loads one its mark goes, so a part that is taken out of the model later does not come back.
-const UNPLACED = 'unplaced.json';
-export function unplaced(WS, dir) {
-  const home = path.join(WS, dir, 'imports'); if (!has(home)) return [];
-  let code = ''; try { code = fs.readFileSync(path.join(WS, dir, 'model.js'), 'utf8'); } catch { return []; }
-  return fs.readdirSync(home).filter(d => has(path.join(home, d, UNPLACED))).flatMap(d => {
-    const f = path.join(home, d, UNPLACED);
-    if (code.includes(`imports/${d}/`)) { fs.rmSync(f, { force: true }); return []; }
-    try { return [JSON.parse(fs.readFileSync(f, 'utf8'))]; } catch { return []; }
-  });
 }
 
 // what was dropped since Claude last looked; the prompt hook passes it on once

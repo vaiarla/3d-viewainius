@@ -75,23 +75,15 @@ export function createStage(el, { base = '/ws/' } = {}) {
     const on = e => { if (e.filename && e.filename.includes('check=')) { e.preventDefault(); done({ line: e.lineno, col: e.colno, message: e.message }); } };
     addEventListener('error', on); s.type = 'module'; s.onload = () => done(null); s.onerror = () => done(null); s.src = u; document.head.append(s); setTimeout(() => done(null), 3000); }); }
 
-  // size of the model itself: dimension lines, labels and files waiting in front of the model are left out
-  function boxOf(root) {
-    const box = new THREE.Box3(); root.updateMatrixWorld(true);
-    root.traverse(o => { if (!o.isMesh && !o.isLine) return; for (let p = o; p; p = p.parent) if (p.name === 'dims' || p.name === 'unplaced') return; box.expandByObject(o); });
-    if (box.isEmpty()) box.set(new THREE.Vector3(-.5, 0, -.5), new THREE.Vector3(.5, 1, .5));
-    return box;
-  }
-
-  async function build(dir, unplaced = []) {
+  async function build(dir) {
     const stamp = Date.now(), t0 = performance.now();
-    const m = { dir, root: new THREE.Group(), layers: new Map(), views: [], controls: [], info: {}, frames: [], warnings: [], items: [], langs: new Set(), clipping: false, unplaced: [] };
+    const m = { dir, root: new THREE.Group(), layers: new Map(), views: [], controls: [], info: {}, frames: [], warnings: [], items: [], loaded: [], langs: new Set(), clipping: false };
     trackSources(true);
-    try { await buildInto(m, m.root, dir, stamp, { top: true, params: {}, unplaced }); } finally { trackSources(false); }
+    try { await buildInto(m, m.root, dir, stamp, { top: true, params: {} }); } finally { trackSources(false); }
     m.ms = Math.round(performance.now() - t0); return m;
   }
 
-  async function buildInto(m, root, dir, stamp, { top, params, labels = top, unplaced = [] }) {
+  async function buildInto(m, root, dir, stamp, { top, params, labels = top }) {
     const mod = await importModel(dir, stamp);
     const fn = mod.default || mod.build;
     if (typeof fn !== 'function') { const e = new Error('model.js must `export default function build(ctx)`'); e.where = `${dir}/model.js`; throw e; }
@@ -149,7 +141,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       },
       // load a .glb that sits next to model.js (imported CAD/SketchUp geometry)
       loadGLB: async (rel, { layer: lk = 'main' } = {}) => {
-        const src = callerSrc();
+        const src = callerSrc(); if (top) m.loaded.push(rel);
         const gl = await new Promise((ok, no) => glb.load(`${base}${dir}/${rel}?v=${stamp}`, ok, undefined, e => no(new Error(`could not load ${dir}/${rel}: ${e.message || e}`))));
         gl.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.userData.src = `${dir}/${rel} · ${o.name || 'mesh'} (loaded at ${src})`; } });
         layer(lk).add(gl.scene); return gl.scene;
@@ -158,6 +150,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       // rel: its underlay.json; plan x -> x, plan y -> -z; at/rot move it; only/hide pick drawing layers by name.
       // A picture or PDF (meta.image) lies flat the same way; width (metres) sets its real size.
       underlay: async (rel, { at = [0, 0, 0], rot = 0, layer: lk = 'plan', name = 'Plan', only, hide = [], opacity = 0.8, lift = 0.004, width } = {}) => {
+        if (top) m.loaded.push(rel);
         const u = `${base}${dir}/${rel}`, meta = await fetch(`${u}?v=${stamp}`).then(r => { if (!r.ok) throw new Error(`could not load ${dir}/${rel}`); return r.json(); });
         const g = new THREE.Group(); g.name = 'underlay'; g.userData.underlay = meta.source; g.position.set(at[0], at[1] + lift, at[2]); g.rotation.y = rot * Math.PI / 180;
         if (meta.image) {
@@ -181,19 +174,6 @@ export function createStage(el, { base = '/ws/' } = {}) {
       },
     };
     await fn(ctx);
-    // dropped files that model.js does not load yet stand in a row in front of the model, from its middle (at its side the Info panel would cover them)
-    if (!unplaced.length) return;
-    const all = boxOf(root), gap = Math.max(0.3, all.getSize(new THREE.Vector3()).length() * 0.04); let x = (all.min.x + all.max.x) / 2; const z = all.max.z + gap;
-    layer('unplaced', 'Not placed yet', { group: 'Dropped files' });
-    for (const { name, file } of unplaced) try {
-      const o = file.endsWith('.json') ? await ctx.underlay(file, { layer: 'unplaced' }) : await ctx.loadGLB(file, { layer: 'unplaced' });
-      o.traverse(c => { if (c.userData.src) c.userData.src = `${dir}/${file} · dropped by the user, not in model.js yet`; });
-      const b = new THREE.Box3().setFromObject(o); if (b.isEmpty()) continue;
-      o.position.x += x - b.min.x; o.position.y -= b.min.y; o.position.z += z - b.min.z;
-      label(`${name}: not placed yet`, [x + (b.max.x - b.min.x) / 2, b.max.y - b.min.y + gap / 3, z + (b.max.z - b.min.z) / 2], { layer: 'unplaced' });
-      x += b.max.x - b.min.x + gap; m.unplaced.push(file);
-    } catch (e) { m.warnings.push(`${dir}/${file}: ${e.message || e}`); }   // a bad file must not take the model down
-    delete m.layers.get('unplaced').tag;
   }
 
   function dispose(root) {
@@ -228,9 +208,12 @@ export function createStage(el, { base = '/ws/' } = {}) {
     return { pos: c.clone().addScaledVector(dir, d).toArray(), target: c.toArray() }; }
 
   // ---------- public: load / reload ----------
-  async function load(dir, { keepCamera = false, unplaced } = {}) {
-    const next = await build(dir, unplaced);   // throws on error; the old model stays on screen
-    const box = boxOf(next.root);
+  async function load(dir, { keepCamera = false } = {}) {
+    const next = await build(dir);   // throws on error; the old model stays on screen
+    // size of the model itself: dimension lines and labels are left out
+    const box = new THREE.Box3(); next.root.updateMatrixWorld(true);
+    next.root.traverse(o => { if (!o.isMesh && !o.isLine) return; for (let p = o; p; p = p.parent) if (p.name === 'dims') return; box.expandByObject(o); });
+    if (box.isEmpty()) box.set(new THREE.Vector3(-.5, 0, -.5), new THREE.Vector3(.5, 1, .5));
     const old = model;
     // carry layer and control settings over a reload
     if (keepCamera && old) {
@@ -240,8 +223,6 @@ export function createStage(el, { base = '/ws/' } = {}) {
     }
     // control callbacks run before the swap: if one throws, the last good model stays on screen
     try { for (const c of next.controls) await c.fn?.(c.value); } catch (e) { dispose(next.root); throw e; }
-    const dropped = keepCamera && next.unplaced.some(f => !old?.unplaced.includes(f));   // new in front of the model: bring it into the picture
-    if (dropped) setLayer('unplaced', true, next);
     if (old) { scene.remove(old.root); dispose(old.root); }
     clearSelection();
     if (!next.langs.has(lang)) lang = next.langs.has('en') || !next.langs.size ? 'en' : [...next.langs][0];
@@ -249,7 +230,6 @@ export function createStage(el, { base = '/ws/' } = {}) {
     R.localClippingEnabled = model.clipping;
     fit(box);
     if (!keepCamera) goView(model.views[0]?.key, true);
-    if (dropped) { ctl.setFocalOffset(0, 0, 0, false); ctl.fitToSphere(new THREE.Box3().setFromObject(model.root).getBoundingSphere(new THREE.Sphere()), true); gliding = true; }
     dirty = true; return report();
   }
   function goView(key, instant, { cameraOnly = false } = {}) {   // cameraOnly: pictures move the camera, never the model's state
@@ -279,7 +259,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       size_m: { x: r(sz.x), y: r(sz.y), z: r(sz.z) }, min: b.min.toArray().map(r), max: b.max.toArray().map(r),
       layers: [...model.layers.values()].map(L => L.key), views: model.views.map(v => v.key),
       controls: Object.fromEntries(model.controls.map(c => [c.key, c.value])), lang,
-      items: [...new Set(model.items)], unplaced: model.unplaced, warnings, camera: getCamera() };
+      items: [...new Set(model.items)], loaded: [...new Set(model.loaded)], warnings, camera: getCamera() };
   }
 
   // ---------- turning: a left-drag that starts on the model turns around the spot under the mouse ----------
@@ -383,6 +363,29 @@ export function createStage(el, { base = '/ws/' } = {}) {
     return out;
   }
 
+  // a small picture of one imported file (a card in the Elements list), without touching the open model
+  async function picture(dir, file, width = 256) {
+    const url = `${base}${dir}/${file}`, out = document.createElement('canvas'), c = out.getContext('2d'); out.width = width; out.height = Math.round(width * 0.78);
+    c.fillStyle = BG; c.fillRect(0, 0, out.width, out.height);
+    const cover = (img, w, h, k) => c.drawImage(img, (out.width - w * k) / 2, (out.height - h * k) / 2, w * k, h * k);
+    if (file.endsWith('.json')) {
+      const meta = await fetch(url).then(r => r.json());
+      if (meta.image) { const img = new Image(); img.src = url.replace(/[^/]+$/, meta.image); await img.decode(); cover(img, img.width, img.height, Math.min(out.width / img.width, out.height / img.height)); return out; }
+      const bin = new Float32Array(await fetch(url.replace(/\.json$/, '.bin')).then(r => r.arrayBuffer())), [w, h] = meta.size_m, k = Math.min(out.width / w, out.height / h) * 0.92;
+      const X = x => out.width / 2 + (x - w / 2) * k, Y = y => out.height / 2 - (y - h / 2) * k; c.strokeStyle = '#2b2a28'; c.lineWidth = 0.7; c.beginPath();
+      for (const L of meta.layers) if (L.visible) for (let i = L.offset * 2, end = i + L.segments * 4; i < end; i += 4) { c.moveTo(X(bin[i]), Y(bin[i + 1])); c.lineTo(X(bin[i + 2]), Y(bin[i + 3])); }
+      c.stroke(); return out;
+    }
+    const root = (await glb.loadAsync(url)).scene, s = new THREE.Scene(), v = cam.clone(), b = new THREE.Box3().setFromObject(root), ball = b.getBoundingSphere(new THREE.Sphere()), r = ball.radius || 1;
+    s.background = new THREE.Color(BG); s.environment = scene.environment; s.environmentIntensity = 0.6; const key = new THREE.DirectionalLight('#fff6ea', 0.8 * Math.PI); key.position.set(-0.5, 1.1, 0.85);
+    s.add(root, key, new THREE.HemisphereLight('#f4f6f8', '#a9a9a4', 0.5));
+    const src = R.domElement, k = Math.max(out.width / src.width, out.height / src.height);   // the picture is the middle of the view: the part must fit in what is left of it
+    v.position.copy(ball.center).addScaledVector(new THREE.Vector3(0.55, 0.42, 0.72).normalize(), r / Math.sin(THREE.MathUtils.degToRad(v.fov) / 2) / Math.min(1, out.height / (src.height * k), out.width / (src.height * k)));
+    v.near = r / 50; v.far = r * 60; v.lookAt(ball.center); v.updateProjectionMatrix();
+    R.render(s, v); cover(src, src.width, src.height, k);
+    render(); dispose(root); return out;   // the open model is back before the browser shows a frame
+  }
+
   // ---------- render loop (renders only when something moved) ----------
   function render() {
     if (model) model.root.traverse(o => { if (!o.userData.isLabel) return;
@@ -403,7 +406,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   }
   requestAnimationFrame(tick);
 
-  return { load, goView, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, report,
+  return { load, goView, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
     get model() { return model; }, get labelsOn() { return labelsOn; }, get lang() { return lang; },
     set onChanged(f) { hooks.changed = f; }, set onFrameError(f) { hooks.frameError = f; },
     enableControls(on) { ctl.enabled = on; }, THREE, scene, camera: cam, controls: ctl, renderer: R };

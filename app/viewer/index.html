@@ -112,7 +112,14 @@ canvas.markup{position:absolute;inset:0;width:100%;height:100%;pointer-events:no
 #menu .warn{font-size:11.5px;color:#b26a00;padding:2px 10px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);top:54px;z-index:21;padding:8px 14px;font-size:12.5px}
 input.ren{font:600 13px var(--f);width:100%;padding:2px 4px;margin:8px 10px 0;width:calc(100% - 20px)}
-#info{right:12px;top:12px;width:280px;max-height:calc(100% - 24px);overflow:auto;padding:4px 12px 10px;font-size:12px}
+/* the right column: Info at the top, the project's elements at the bottom; Info gives way when both are tall */
+#right{position:absolute;z-index:5;right:12px;top:12px;bottom:12px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;gap:8px;pointer-events:none}
+#right>.float{position:relative;pointer-events:auto}
+#elements{flex:none;width:240px;box-sizing:border-box;padding:0 8px 6px;font-size:12px}#elements[hidden]{display:none}#elements .ph{min-height:30px;padding:4px}#elements .ph em{flex:1;font:12px var(--f);letter-spacing:0;text-transform:none;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.els{max-height:min(268px,34vh);overflow:auto}.el{display:flex;gap:10px;align-items:center;width:100%;box-sizing:border-box;margin:0 0 5px;padding:5px;border:1px solid var(--chipb);border-radius:8px;background:var(--chip);color:var(--ink);font:12px var(--f);text-align:left;cursor:pointer}
+.el:hover{border-color:var(--mid)}.el[aria-pressed=true]{border-color:var(--acc2);box-shadow:inset 0 0 0 1px var(--acc2)}.el .im{width:58px;height:45px;flex:none;border-radius:5px;background:#d3d1cd center/cover}
+.el span{min-width:0}.el b,.el small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.el small{font-size:11px;color:var(--mid)}.el small.new{color:var(--acc2)}.elf{color:var(--mid);font-size:11.5px;padding:1px 4px 2px}
+#info{width:280px;min-height:34px;overflow:auto;padding:4px 12px 10px;font-size:12px}
 #info .ph{min-height:30px;padding:4px 0}#info.min{padding-top:0;padding-bottom:2px}   /* same height as the control cards */
 #info:empty{display:none}
 #info h3{margin:0 0 2px;font-size:14px}#info .k{color:var(--mid)}#info dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:8px 0}#info dd{margin:0}
@@ -152,7 +159,7 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mid)
   <section id="preview" class="on">
     <div id="stage"><div id="empty">Open an item from the Library or a project,<br>or ask Claude Code to open one.</div></div>
     <div id="controls"></div>
-    <div id="info" class="float"></div>
+    <div id="right"><div id="info" class="float"></div><div id="elements" class="float" hidden></div></div>
     <div id="err" class="float"></div>
     <div id="markbar" class="float"></div>
     <div id="hint"><span id="ver"></span>drag rotate · scroll zoom · right-drag pan · I info</div>
