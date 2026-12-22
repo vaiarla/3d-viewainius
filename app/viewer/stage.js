@@ -77,7 +77,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
 
   async function build(dir) {
     const stamp = Date.now(), t0 = performance.now();
-    const m = { dir, root: new THREE.Group(), layers: new Map(), views: [], controls: [], info: {}, frames: [], warnings: [], items: [], langs: new Set(), clipping: false };
+    const m = { dir, root: new THREE.Group(), layers: new Map(), views: [], controls: [], info: {}, frames: [], warnings: [], items: [], loaded: [], langs: new Set(), clipping: false };
     trackSources(true);
     try { await buildInto(m, m.root, dir, stamp, { top: true, params: {} }); } finally { trackSources(false); }
     m.ms = Math.round(performance.now() - t0); return m;
@@ -141,7 +141,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       },
       // load a .glb that sits next to model.js (imported CAD/SketchUp geometry)
       loadGLB: async (rel, { layer: lk = 'main' } = {}) => {
-        const src = callerSrc();
+        const src = callerSrc(); if (top) m.loaded.push(rel);
         const gl = await new Promise((ok, no) => glb.load(`${base}${dir}/${rel}?v=${stamp}`, ok, undefined, e => no(new Error(`could not load ${dir}/${rel}: ${e.message || e}`))));
         gl.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.userData.src = `${dir}/${rel} · ${o.name || 'mesh'} (loaded at ${src})`; } });
         layer(lk).add(gl.scene); return gl.scene;
@@ -150,6 +150,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       // rel: its underlay.json; plan x -> x, plan y -> -z; at/rot move it; only/hide pick drawing layers by name.
       // A picture or PDF (meta.image) lies flat the same way; width (metres) sets its real size.
       underlay: async (rel, { at = [0, 0, 0], rot = 0, layer: lk = 'plan', name = 'Plan', only, hide = [], opacity = 0.8, lift = 0.004, width } = {}) => {
+        if (top) m.loaded.push(rel);
         const u = `${base}${dir}/${rel}`, meta = await fetch(`${u}?v=${stamp}`).then(r => { if (!r.ok) throw new Error(`could not load ${dir}/${rel}`); return r.json(); });
         const g = new THREE.Group(); g.name = 'underlay'; g.userData.underlay = meta.source; g.position.set(at[0], at[1] + lift, at[2]); g.rotation.y = rot * Math.PI / 180;
         if (meta.image) {
@@ -258,7 +259,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       size_m: { x: r(sz.x), y: r(sz.y), z: r(sz.z) }, min: b.min.toArray().map(r), max: b.max.toArray().map(r),
       layers: [...model.layers.values()].map(L => L.key), views: model.views.map(v => v.key),
       controls: Object.fromEntries(model.controls.map(c => [c.key, c.value])), lang,
-      items: [...new Set(model.items)], warnings, camera: getCamera() };
+      items: [...new Set(model.items)], loaded: [...new Set(model.loaded)], warnings, camera: getCamera() };
   }
 
   // ---------- turning: a left-drag that starts on the model turns around the spot under the mouse ----------
@@ -362,6 +363,29 @@ export function createStage(el, { base = '/ws/' } = {}) {
     return out;
   }
 
+  // a small picture of one imported file (a card in the Elements list), without touching the open model
+  async function picture(dir, file, width = 256) {
+    const url = `${base}${dir}/${file}`, out = document.createElement('canvas'), c = out.getContext('2d'); out.width = width; out.height = Math.round(width * 0.78);
+    c.fillStyle = BG; c.fillRect(0, 0, out.width, out.height);
+    const cover = (img, w, h, k) => c.drawImage(img, (out.width - w * k) / 2, (out.height - h * k) / 2, w * k, h * k);
+    if (file.endsWith('.json')) {
+      const meta = await fetch(url).then(r => r.json());
+      if (meta.image) { const img = new Image(); img.src = url.replace(/[^/]+$/, meta.image); await img.decode(); cover(img, img.width, img.height, Math.min(out.width / img.width, out.height / img.height)); return out; }
+      const bin = new Float32Array(await fetch(url.replace(/\.json$/, '.bin')).then(r => r.arrayBuffer())), [w, h] = meta.size_m, k = Math.min(out.width / w, out.height / h) * 0.92;
+      const X = x => out.width / 2 + (x - w / 2) * k, Y = y => out.height / 2 - (y - h / 2) * k; c.strokeStyle = '#2b2a28'; c.lineWidth = 0.7; c.beginPath();
+      for (const L of meta.layers) if (L.visible) for (let i = L.offset * 2, end = i + L.segments * 4; i < end; i += 4) { c.moveTo(X(bin[i]), Y(bin[i + 1])); c.lineTo(X(bin[i + 2]), Y(bin[i + 3])); }
+      c.stroke(); return out;
+    }
+    const root = (await glb.loadAsync(url)).scene, s = new THREE.Scene(), v = cam.clone(), b = new THREE.Box3().setFromObject(root), ball = b.getBoundingSphere(new THREE.Sphere()), r = ball.radius || 1;
+    s.background = new THREE.Color(BG); s.environment = scene.environment; s.environmentIntensity = 0.6; const key = new THREE.DirectionalLight('#fff6ea', 0.8 * Math.PI); key.position.set(-0.5, 1.1, 0.85);
+    s.add(root, key, new THREE.HemisphereLight('#f4f6f8', '#a9a9a4', 0.5));
+    const src = R.domElement, k = Math.max(out.width / src.width, out.height / src.height);   // the picture is the middle of the view: the part must fit in what is left of it
+    v.position.copy(ball.center).addScaledVector(new THREE.Vector3(0.55, 0.42, 0.72).normalize(), r / Math.sin(THREE.MathUtils.degToRad(v.fov) / 2) / Math.min(1, out.height / (src.height * k), out.width / (src.height * k)));
+    v.near = r / 50; v.far = r * 60; v.lookAt(ball.center); v.updateProjectionMatrix();
+    R.render(s, v); cover(src, src.width, src.height, k);
+    render(); dispose(root); return out;   // the open model is back before the browser shows a frame
+  }
+
   // ---------- render loop (renders only when something moved) ----------
   function render() {
     if (model) model.root.traverse(o => { if (!o.userData.isLabel) return;
@@ -382,7 +406,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   }
   requestAnimationFrame(tick);
 
-  return { load, goView, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, report,
+  return { load, goView, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
     get model() { return model; }, get labelsOn() { return labelsOn; }, get lang() { return lang; },
     set onChanged(f) { hooks.changed = f; }, set onFrameError(f) { hooks.frameError = f; },
     enableControls(on) { ctl.enabled = on; }, THREE, scene, camera: cam, controls: ctl, renderer: R };

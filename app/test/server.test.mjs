@@ -260,3 +260,22 @@ test('move stops for an item used by a project of the same name or in a loop, an
   fs.writeFileSync(path.join(ws, proj.path, 'project.json'), '{ "name": "Barn", "notes": ["keep"], }');
   assert.equal(await move(proj.path), 409); assert.match(readWs(proj.path, 'project.json'), /keep/);
 });
+test('elements: imported files are listed, a clicked one is told to Claude once, only a real one can be chosen', async () => {
+  const post = (route, body) => fetch(`${B}${route}`, { method: 'POST', body }), hook = () => post('/api/hook', JSON.stringify({ cwd: ws })).then(r => r.text());
+  const list = p => fetch(`${B}/api/elements?path=${encodeURIComponent(p)}`).then(r => r.json()), glb = await boxGlb();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAC0lEQVR4nGNgQAcAABIAAUqLuQwAAAAASUVORK5CYII=', 'base64');
+  const p = (await drop('flat.glb', glb, { to: 'projects' })).path; await drop('lamp.glb', glb, { to: 'preview', target: p }); await drop('lamp.glb', glb, { to: 'preview', target: p });
+  const plan = await drop('lamp.png', png, { to: 'preview', target: p }); assert.equal(plan.placed, false);   // a plan and a model of one name are two elements
+  assert.deepEqual((await list(p)).files.map(f => `${f.name} ${f.kind} ${f.file}`), ['flat model imports/flat/source.glb', 'lamp model imports/lamp/source.glb', 'lamp plan imports/lamp/underlay.json', 'lamp-2 model imports/lamp-2/source.glb']);
+  fs.appendFileSync(path.join(ws, p, 'model.js'), "\n// underlay('imports/lamp/underlay.json')");
+  assert.equal((await drop('lamp.png', png, { to: 'preview', target: p })).placed, false, 'a commented line does not load it');
+  fs.appendFileSync(path.join(ws, p, 'model.js'), "\nexport const x = c => c.underlay('imports/lamp/underlay.json');"); const again = await drop('lamp.png', png, { to: 'preview', target: p });
+  assert.equal(again.placed, true); assert.match(again.summary, /replaced the earlier version/);
+  await hook(); assert.equal((await post('/api/element', JSON.stringify({ path: p, file: 'imports/lamp-2/source.glb', name: 'lamp-2' }))).status, 200);
+  const told = await hook(); assert.match(told, /selected the element "lamp-2"/); assert.match(told, /loadGLB\('imports\/lamp-2\/source\.glb'\)/); assert.match(told, / Size \[/);
+  assert.equal(await hook(), '', 'not told twice'); assert.equal((await list(p)).selected, 'imports/lamp-2/source.glb'); assert.equal((await list(p)).told, true);
+  for (const bad of [{ path: p, file: '../../x' }, { path: '../x', file: 'imports/lamp/source.glb' }, { path: p, item: 'no-such-item' }, { path: null, item: 'toy-dinosaur' }]) assert.equal((await post('/api/element', JSON.stringify(bad))).status, 400);
+  assert.equal((await post(`/api/thumb?path=${p}&file=imports/lamp/source.glb`, png)).status, 200); assert.equal((await post(`/api/thumb?path=${p}&file=imports/none/source.glb`, png)).status, 400);
+  assert.match((await list(p)).files[1].thumb, /^imports\/lamp\/thumb\.png/);
+  await fetch(`${B}/api/element`, { method: 'DELETE' }); assert.equal((await list(p)).selected, null);
+});

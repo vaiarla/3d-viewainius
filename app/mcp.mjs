@@ -20,7 +20,7 @@ const TOOLS = [
   ['set_view', 'Move the preview camera to a named view of the model.', S({ key: str('view key') }, ['key'])],
   ['set_control', "Set one of the model's controls (toggle: true/false, choice: option key, slider: number or 'lo,hi').", S({ key: str('control key'), value: str('new value') }, ['key', 'value'])],
   ['set_layer', 'Show or hide a layer of the model.', S({ key: str('layer key'), on: { type: 'boolean' } }, ['key', 'on'])],
-  ['marks', 'What the user selected (S) or drew (D) in the viewer: parts with their model.js lines, plus a picture. Also their napkin sketch (N: a rough drawing of what they want) and files dropped on the window.', S()],
+  ['marks', 'What the user selected (S) or drew (D) in the viewer: parts with their model.js lines, plus a picture. Also their napkin sketch (N: a rough drawing of what they want), the element they clicked in the Elements list, and files dropped on the window.', S()],
   ['import', 'Import a CAD file from disk as the user would by dropping it: DWG/DXF -> flat plan under the open project, SKP -> SketchUp report, STEP -> library item, GLB -> into the open project. `to` overrides where it goes.', S({ file: str('absolute path of the file'), to: str('library (a new library item, models only) | projects (a new project) | preview (the open project)'), target: str('optional workspace folder to import into (default: the open project)') }, ['file'])],
 ];
 

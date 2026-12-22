@@ -37,6 +37,7 @@ async function open(dir, { keepCamera = false } = {}) {
   if (loading) { queued = { dir, keepCamera: keepCamera && queued?.keepCamera !== false }; return; }
   const switching = current !== undefined && current !== null && dir !== current; current = dir;   // the first open after a page reload keeps the owner's marks
   $('#where').textContent = dir;
+  if (switching) { elements = []; await selectElement(null); }   // before the build: it may fail, and the list must not stay the other project's
   loading = true;
   try {
     const rep = await stage.load(dir, { keepCamera: keepCamera && lastGood === dir });   // keep the camera only for a reload of the same model
@@ -50,10 +51,10 @@ async function open(dir, { keepCamera = false } = {}) {
     }
     lastGood = dir; $('#err').classList.remove('on'); $('#empty')?.remove();
     if (switching) markup.clear();
-    buildControls(); await buildInfo(dir);
-    status(rep);
+    buildControls(); await buildInfo(dir); await buildElements();
+    status({ ...rep, elements: elementNames() });
     saveThumb(dir);   // library items and projects both get a card picture
-  } catch (e) { console.error(e); showError(e, dir); }
+  } catch (e) { console.error(e); showError(e, dir); buildElements(); }
   loading = false;
   if (queued) { const q = queued; queued = null; open(q.dir, q); }
 }
@@ -73,6 +74,44 @@ const panel = (id, title, body, { sum, folded = false } = {}) => { const el = $(
 document.addEventListener('click', e => { const b = e.target.closest('[data-collapse]'); if (!b) return; const id = b.dataset.collapse;
   collapsed[id] = !$('#' + id).classList.contains('min'); localStorage.setItem('collapsed', JSON.stringify(collapsed));
   $('#' + id).classList.toggle('min', collapsed[id]); });
+
+// ---------- Elements: the library items the open project uses and the files imported into it ----------
+// A click selects one for Claude; its name is unique in the list, so the user can also just say it.
+let elements = [], element = null, elementSent = false, clicks = 0;
+const pictures = new Map();   // one picture per file and version, also when it could not be made: never try the same file on every save
+const elementNames = () => elements.map(e => ({ name: e.name, ...(e.item ? { item: e.item } : { file: e.file }), in_model: e.used }));
+async function buildElements() {
+  const dir = current, before = clicks, r = dir?.startsWith('projects/') ? await fetch(`/api/elements?path=${encodeURIComponent(dir)}`).then(r => r.json()).catch(() => null) : null;
+  if (dir !== current) return;
+  const now = stage.model?.dir === dir ? stage.report() : null;   // null: nothing of this project is built, so what it uses is not known
+  elements = !r ? [] : [...r.files.map(f => ({ ...f, key: f.file, used: now ? now.loaded.includes(f.file) : true, im: f.thumb && `/ws/${dir}/${f.thumb}` })),
+    ...(now?.items || []).map(id => { const x = lists.items.find(x => x.id === id); return { key: id, item: id, name: x?.name || id, used: true, im: x?.thumb }; })].sort((a, b) => a.used - b.used);   // new files first
+  if (before === clicks) { element = r?.selected && elements.some(e => e.key === r.selected) ? r.selected : null; elementSent = !!element && r.told; }   // a click made meanwhile is newer than the answer
+  drawElements();
+  drawPictures(dir, elements);   // not awaited: Claude's status must not wait for pictures
+}
+async function drawPictures(dir, list) {
+  for (const e of list) if (e.file && !e.im) {   // made once, then kept beside the file
+    const key = `${dir}/${e.file}@${e.version}`;
+    if (!pictures.has(key)) pictures.set(key, stage.picture(dir, e.file).then(c => {
+      c.toBlob(b => fetch(`/api/thumb?path=${encodeURIComponent(dir)}&file=${encodeURIComponent(e.file)}`, { method: 'POST', body: b }).catch(() => {}), 'image/png'); return c.toDataURL(); }).catch(() => null));
+    e.im = await pictures.get(key); if (list !== elements) return;   // a newer list draws its own
+    if (e.im) drawElements();
+  }
+}
+function drawElements() {
+  const el = $('#elements'), top = el.querySelector('.els')?.scrollTop || 0, sel = elements.find(e => e.key === element), fresh = elements.filter(e => !e.used).length;
+  el.hidden = !elements.length; if (el.hidden) return;
+  panel('elements', 'Elements', `<div class="els">${elements.map(e => `<button class="el" data-el="${esc(e.key)}" aria-pressed="${e.key === element}"><i class="im" style="${e.im ? `background-image:url('${esc(e.im)}')` : ''}"></i><span><b title="${esc(e.name)}">${esc(e.name)}</b><small class="${e.used ? '' : 'new'}">${e.used ? e.item ? 'Library item' : e.kind === 'plan' ? 'Imported plan' : 'Imported model' : 'Not in the model yet'}</small></span></button>`).join('')}</div>
+    <div class="elf">${!sel ? 'Click one, then tell Claude what to do with it.' : elementSent ? `Claude knows you mean ${esc(sel.name)}.` : `Claude gets ${esc(sel.name)} with your next message.`}</div>`, { sum: sel ? esc(sel.name) : `${elements.length}${fresh ? ` · ${fresh} new` : ''}` });
+  el.querySelector('.els').scrollTop = top;
+}
+async function selectElement(key) {
+  const e = elements.find(x => x.key === key && key !== element); element = e ? key : null; elementSent = false; const mine = ++clicks; drawElements();   // a second click takes the choice back
+  const ok = await (e ? fetch('/api/element', { method: 'POST', body: JSON.stringify({ path: current, item: e.item, file: e.file, name: e.name }) }) : fetch('/api/element', { method: 'DELETE' })).then(r => r.ok, () => false);
+  if (!ok && e && mine === clicks) { element = null; toast(`${e.name} could not be selected`); buildElements(); }
+}
+$('#elements').addEventListener('click', e => { const b = e.target.closest('[data-el]'); if (b) selectElement(b.dataset.el); });
 
 // ---------- neutral controls, generated from what the model declares ----------
 // Four cards the user arranges (cards.js): View, Layers, Options, Sliders. A card with nothing in it is hidden.
@@ -245,7 +284,7 @@ addEventListener('drop', async e => {
     if (r.error) { toast(r.error.startsWith(f.name) ? r.error : `Could not import ${f.name}: ${r.error}`, 9000); continue; }
     if (r.created) { show = r.path; if (to === 'preview') target = r.path; }   // more files of the same drop join the project the first one started
     const place = r.path.startsWith('library/') ? 'the Library' : r.created ? 'a new project' : lists.projects.find(x => x.path === r.path)?.name || r.path;
-    toast(r.kind === 'skp' ? `${f.name}, in ${place}: ${r.summary}` : `${f.name} is in ${place}. ${r.shown ? 'Claude sees it' : 'Claude can place it'} with your next message.`, r.kind === 'skp' ? 9000 : 5000);
+    toast(r.kind === 'skp' ? `${f.name}, in ${place}: ${r.summary}` : r.shown ? `${f.name} is in ${place}. Claude sees it with your next message.` : r.placed ? `${f.name} replaced the earlier version in ${place}.` : `${f.name} is in the Elements list of ${place}. Tell Claude where it goes.`, r.kind === 'skp' ? 9000 : 5000);
   }
   refreshLists();
   if (show) fetch(`/api/open?path=${encodeURIComponent(show)}`);
@@ -384,12 +423,14 @@ function connect() {
     if (m.type === 'tab') { tab(m.name); if (m.name !== 'preview') refreshLists(); }
     if (m.type === 'window') mac?.postMessage({ cmd: 'snapshot', id: m.id });
     if (m.type === 'consumed') markup.consumed();
+    if (m.type === 'element-seen') { elementSent = true; drawElements(); }
     if (m.type === 'napkin-seen') napkin.consumed();
     if (m.type === 'moved' && current === m.from) { current = m.to; if (lastGood === m.from) lastGood = m.to; }   // same model, new folder: its marks stay
     if (m.type === 'open') { tab('preview'); open(m.path); }
     if (m.type === 'plugin') pluginEvent(m);
     if (m.type === 'workspace') { refreshLists(); setupState(); loadInfo(); }
     if (m.type === 'import' && m.stage === 'done' && m.result?.shown && m.result.path === current) open(current);   // the drop became the model: frame it
+    if (m.type === 'import' && m.stage === 'done' && m.result?.path === current) buildElements();   // also when the model has an error and does not rebuild
     if (m.type === 'import' && m.stage !== 'done' && m.stage !== 'error') toast(`${m.name}: ${m.stage}…`, /waiting/.test(m.stage) ? 120000 : 5000);
     if (m.type === 'change') {
       refreshLists();
@@ -399,7 +440,7 @@ function connect() {
     }
     if (m.type === 'snap') {
       if (!stage.model) return;
-      status(stage.report());
+      status({ ...stage.report(), elements: elementNames() });
       const w = m.width ? { width: Number(m.width) } : {};
       (m.view ? stage.snapshotView({ view: m.view, ...w }) : Promise.resolve(stage.snapshot(w))).then(c => c.toBlob(b => fetch(`/api/snap?id=${m.id}`, { method: 'POST', body: b }), 'image/png'));
     }

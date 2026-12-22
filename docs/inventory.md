@@ -53,6 +53,8 @@ and why it does not fit before building another.
 | The visible surface under a screen point (raw hit) / with where it was made in model.js | `hitAt()` / `stage.pick()` in `stage.js` |
 | A picture of the view | `stage.snapshot()` (current camera), `stage.snapshotView()` (a named view, state restored) |
 | Selecting and drawing on the view (pointing at parts of the model) | `markup.js` |
+| The Elements list (used library items and imported files) and which one the user selected | `elements()` in `imports.mjs`, `buildElements()` in `viewer/main.js`, told to Claude by `elementText()` in `server.mjs` |
+| A small picture of one imported file | `stage.picture()` |
 | A blank sheet to sketch on (the napkin) | `napkin.js`, drawing by the `signature_pad` library; told to Claude by `napkinText()` in `server.mjs` |
 
 ## Outside the app

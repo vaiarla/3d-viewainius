@@ -3,6 +3,10 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.16 — 2026-12-22
+- New **Elements** list in the bottom right corner of a project: the library items it uses and the files you imported, each with a picture. A file you drop shows there at once, marked "Not in the model yet".
+- Click an element and Claude knows which one you mean ("replace all doors with this one"), or use its name.
+
 ## 0.2.15 — 2026-12-22
 - The tab you drop a file on now decides where it goes: Preview adds it to the open project, Library makes a library item, Projects starts a new project. This works for GLB, STEP and SketchUp files; plans (DWG, DXF, PDF, pictures) go to Preview or Projects.
 - A dropped GLB or STEP file stands with the centre of its front bottom edge at the origin and shows its size, so it is ready to place.
