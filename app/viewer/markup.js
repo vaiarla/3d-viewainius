@@ -84,7 +84,7 @@ export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapki
     if (what === 'only' && stage.look.only) return stage.setShown('all');   // I again: everything back
     const p = [...new Set(sel.map(h => h._part).filter(Boolean))];
     if (!p.length) return toast('Select a part first: press S and click it', 3000);
-    if (what === 'zoom') return stage.flyTo(sel.map(h => h._box));
+    if (what === 'zoom') return stage.flyTo(sel.map(stage.boxNow));
     if (what === 'only' && p.length > 1) return toast('Isolate shows one part: select only one', 3000);
     const big = sel.filter(h => h._merged && !h._ok);   // the outline shows less than what would go: show it first
     if (big.length) { sel.forEach((h, i) => { if (h._merged) { h._ok = true; stage.mark({ ...h, _box: stage.boxOf(h._part) }, i > 0); } else stage.mark(h, i > 0); });
@@ -104,6 +104,7 @@ export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapki
     // circle centre and a grid inside it, points along a pen stroke
     const r = stageEl.getBoundingClientRect(), at = ([x, y]) => stage.pick(r.left + x, r.top + y);
     const strip = h => h && { src: h.src, layer: h.layer, item: h.item, point: h.point, color: h.color, size: h.box.size, instance: h.instance, moves: moveText(h._move) };
+    const selected = sel.map(strip);   // before the model goes back to how it stood for the drawings
     const userCam = stage.getCamera(), pose = stage.look.pose; if (cam && hidden) { stage.setCamera(cam); if (stage.look.kept) stage.setPose(stage.look.kept, true); }   // pick from the camera, and with the parts, the marks were drawn with
     const marks = shapes.map(s => {
       let hits = [], span = null;
@@ -114,7 +115,7 @@ export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapki
       const seen = new Set(); hits = hits.filter(h => h && !seen.has(h.src) && seen.add(h.src)).map(strip);
       return { n: s.n, type: s.type, screen: s.pts.length > 2 ? [s.pts[0], s.pts[s.pts.length - 1]] : s.pts, hits, span };
     });
-    const doc = { path: getPath(), at: new Date().toISOString(), camera: cam || stage.getCamera(), selected: sel.map(strip), marks };
+    const doc = { path: getPath(), at: new Date().toISOString(), camera: cam || stage.getCamera(), selected, marks };
     const wasHidden = hidden; hidden = false; draw();
     const img = stage.snapshot({ overlay: cv });
     if (wasHidden) { hidden = true; draw(); stage.setPose(pose, true); stage.setCamera(userCam); }   // and give the user their view back

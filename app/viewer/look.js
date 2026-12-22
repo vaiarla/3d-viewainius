@@ -45,15 +45,18 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   // how far a part is pulled: away from the middle, and up from the bottom (never into the ground)
   const pull = p => { if (parts().length < 2) return new THREE.Vector3(); const b = getModel().box, c = p.box.getCenter(new THREE.Vector3()), m = b.getCenter(new THREE.Vector3()); return new THREE.Vector3((c.x - m.x) * apart, Math.max(0, c.y - b.min.y) * apart, (c.z - m.z) * apart); };
   // move an object by a matrix in its parent's coordinates, and remember where the model had it
-  function shift(o, t) {
-    moved.push([o, o.position.clone(), o.quaternion.clone(), o.matrixAutoUpdate ? null : o.matrix.clone()]);   // some models write the matrix themselves
-    if (o.matrixAutoUpdate) { o.position.applyMatrix4(t); o.quaternion.premultiply(new THREE.Quaternion().setFromRotationMatrix(t)); } else { o.matrix.premultiply(t); o.matrixWorldNeedsUpdate = true; }
+  // turns: the matrix also turns. The model's own angles are kept as it wrote them: worked out again from the quaternion,
+  // 150 degrees about y comes back as three other angles, and a model that counts on with rotation.y goes the wrong way
+  function shift(o, t, turns) {
+    moved.push([o, o.position.clone(), turns ? o.rotation.clone() : null, o.matrixAutoUpdate ? null : o.matrix.clone()]);   // some models write the matrix themselves
+    if (o.matrixAutoUpdate) { o.position.applyMatrix4(t); if (turns) o.quaternion.premultiply(new THREE.Quaternion().setFromRotationMatrix(t)); } else { o.matrix.premultiply(t); o.matrixWorldNeedsUpdate = true; }
   }
-  function unshift() { for (const [o, at, turn, mx] of moved.reverse()) if (mx) { o.matrix.copy(mx); o.matrixWorldNeedsUpdate = true; } else { o.position.copy(at); o.quaternion.copy(turn); } moved = []; }
+  function unshift() { for (const [o, at, turn, mx] of moved.reverse()) if (mx) { o.matrix.copy(mx); o.matrixWorldNeedsUpdate = true; } else { o.position.copy(at); if (turn) o.rotation.copy(turn); } moved = []; }
   // doors and drawers first, then the parts that are pulled apart
   let home = false; const valueOf = mv => home ? mv.home : mv.value;   // home: as the model declares it, for a card picture
   function shiftAll() {
-    const m = getModel(); for (const mv of m.moves) { const v = valueOf(mv); if (v) for (const o of mv.objects) shift(o, motion(THREE, mv, v)); }
+    const m = getModel(); for (const mv of m.moves) { const v = valueOf(mv); if (!v) continue; const t = motion(THREE, mv, v);
+      mv.objects.forEach((o, i) => { const c = mv.via[i]; shift(o, c ? c.clone().invert().multiply(t).multiply(c) : t, mv.kind === 'hinge'); }); }
     if (!apart) return; m.root.updateMatrixWorld();
     for (const p of parts()) { const v = pull(p); for (const o of p.objects) if (o.parent) { const d = v.clone().applyMatrix3(new THREE.Matrix3().setFromMatrix4(o.parent.matrixWorld.clone().invert())); shift(o, new THREE.Matrix4().makeTranslation(d.x, d.y, d.z)); } }
   }
@@ -62,6 +65,7 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   // the size of each moving part when it is shut, in its parent's coordinates
   function measureMoves(m) {
     for (const mv of m.moves) { const inv = mv.objects[0].parent.matrixWorld.clone().invert(); mv.box = new THREE.Box3();
+      mv.via = mv.objects.map(o => o.parent === mv.objects[0].parent ? null : inv.clone().multiply(o.parent.matrixWorld));   // from the group of another object of this part to that of the first
       for (const top of mv.objects) top.traverse(o => { if (!o.isMesh) return; const g = o.isInstancedMesh ? o : o.geometry; if (!g.boundingBox) g.computeBoundingBox(); mv.box.union(g.boundingBox.clone().applyMatrix4(inv.clone().multiply(o.matrixWorld))); });
       mv.hold = holdPoint(THREE, mv, mv.box); }
   }
@@ -69,7 +73,7 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   function frame3(mv, v = valueOf(mv)) { const o = mv.objects[0], p = apart ? partOf(o) : null, off = p?.objects.includes(o) ? pull(p) : new THREE.Vector3();
     return new THREE.Matrix4().makeTranslation(off.x, off.y, off.z).multiply(o.parent.matrixWorld).multiply(motion(THREE, mv, v)); }
   // where an object is in the model as it was made: every door shut, no part pulled away
-  function restMatrix(o) { const mx = new THREE.Matrix4(); for (let p = o; p; p = p.parent) { const w = moved.find(x => x[0] === p); mx.premultiply(!w ? p.matrix : w[3] || new THREE.Matrix4().compose(w[1], w[2], p.scale)); } return mx; }
+  function restMatrix(o) { const mx = new THREE.Matrix4(); for (let p = o; p; p = p.parent) { const w = moved.find(x => x[0] === p); mx.premultiply(!w ? p.matrix : w[3] || new THREE.Matrix4().compose(w[1], w[2] ? new THREE.Quaternion().setFromEuler(w[2]) : p.quaternion, p.scale)); } return mx; }
   function arrange() {
     if (only && !parts().some(p => p.key === only)) only = null;   // the part is gone after a rebuild
     shiftAll(); if (!apart && !hidden.size && !only) return getModel().root.updateMatrixWorld(true);

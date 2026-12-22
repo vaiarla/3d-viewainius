@@ -94,6 +94,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   function settleMoves(m) {
     if (!m.moves.length) return; m.root.updateMatrixWorld(true);
     m.moves = m.moves.filter(mv => {
+      mv.objects = mv.objects.filter(o => { for (let p = o.parent; p; p = p.parent) if (mv.objects.includes(p)) return false; return true; });   // it already goes along with the other one
       const solid = o => { let n = 0; o.traverse(x => { if (x.isMesh) n++; }); return n; }, inModel = o => { for (; o; o = o.parent) if (o === m.root) return true; return false; };
       if (!mv.objects.every(o => o.parent && inModel(o)) || !mv.objects.some(solid)) { mv.objects.forEach(o => delete o.userData.move); m.warnings.push(`${mv.from}: ${mv.kind}('${mv.key}') has nothing to move: the part is not in the model, or bake() merged it into its group`); return false; }
       const parent = mv.objects[0].parent; let file = false; for (let p = mv.objects[0]; p; p = p.parent) if (p.userData.file) file = true;
@@ -363,7 +364,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
     return planes.every(pl => (whole && pl === look.plane) || pl.distanceToPoint(h.point) >= 0);
   }
   // something else is between the camera and a point on a moving part
-  const sight = new THREE.Raycaster();
+  const sight = new THREE.Raycaster(); sight.camera = cam;   // sprites and thick lines ask for it
   function blocked(p, mv) {
     const d = p.clone().sub(cam.position), far = d.length(); sight.set(cam.position, d.normalize()); sight.far = far - mv.box.getSize(new THREE.Vector3()).length() * 0.04;
     return sight.intersectObject(model.root, true).some(h => solidHit(h) && moveAt(h.object) !== mv);
@@ -402,8 +403,10 @@ export function createStage(el, { base = '/ws/' } = {}) {
   function setCut(c) { hooks.flown?.(); look.setCut(c); showGrip(); dirty = true; hooks.changed?.(); }
   function setApart(a) { hooks.flown?.(); hooks.apart?.(); look.setApart(a); showGrip(); dirty = true; hooks.changed?.(); }   // marks and measured points are where the parts were
   // show the model as it was when the user drew on it. quiet: only for a picture, it goes back at once
-  function setPose(p, quiet) { if (!quiet && p.apart !== look.apart) hooks.apart?.(); look.setPose(p); dirty = true; if (!quiet) { showGrip(); hooks.changed?.(); } }
+  function setPose(p, quiet) { if (!quiet && p.apart !== look.apart) hooks.apart?.(); look.setPose(p); marks.children.forEach(g => { if (g.userData.move) holdMark(g); }); dirty = true; if (!quiet) { going.clear(); showGrip(); hooks.changed?.(); } }
   function setShown(what, keys) { hooks.flown?.(); if (what === 'hide') look.hide(keys); else if (what === 'only') look.isolate(keys[0]); else look.showAll(); dirty = true; hooks.changed?.(); }
+  // where a selected thing is on the screen now: a door may have moved since it was clicked
+  const boxNow = h => { const mv = h._move && model.moves.find(m => m.key === h._move); return mv ? mv.box.clone().applyMatrix4(look.frame(mv)) : h._box; };
   const boxOf = p => p.box.clone().translate(look.pulled(p));
   // fill the view with some parts, seen from where the camera is now
   function flyTo(boxes) { const b = new THREE.Box3(); boxes.forEach(x => b.union(x)); if (b.isEmpty()) return; const v = defaultView(b), t = new THREE.Vector3(...v.target), far = Math.max(t.distanceTo(new THREE.Vector3(...v.pos)), ctl.minDistance);
@@ -539,6 +542,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   new ResizeObserver(resize).observe(el); resize();
   let last = performance.now();
   function tick(now) {
+    requestAnimationFrame(tick);   // first: an error further down must not stop the view for good
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     if (ctl.update(dt)) dirty = true;
     if (model?.frames.length && !look.apart) {   // an exploded model stands still: a turning part would carry its offset round
@@ -546,12 +550,11 @@ export function createStage(el, { base = '/ws/' } = {}) {
     if (going.size) glideMoves(now);
     if (dirty) { dirty = false; render(); }
     handles.check();
-    requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
 
   return { setMove, flip, resetMoves, move: key => model?.moves.find(m => m.key === key), handles: { get symbols() { return handles.symbols; }, set symbols(v) { handles.symbols = v; dirty = true; }, state(key, busy) { handles.state(key, busy); dirty = true; } },
-    load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, look, setApart, setPose, boxOf, setShown, flyTo, setCut, setSee(on) { look.setSee(on); dirty = true; }, setEdges(on) { look.setEdges(on); dirty = true; }, setGrid(on) { gridOn = on; if (grid) grid.visible = on; dirty = true; }, get gridOn() { return gridOn; }, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
+    load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, look, setApart, setPose, boxOf, boxNow, setShown, flyTo, setCut, setSee(on) { look.setSee(on); dirty = true; }, setEdges(on) { look.setEdges(on); dirty = true; }, setGrid(on) { gridOn = on; if (grid) grid.visible = on; dirty = true; }, get gridOn() { return gridOn; }, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
     get model() { return model; }, get labelsOn() { return labelsOn; }, get lang() { return lang; },
     set onChanged(f) { hooks.changed = f; }, set onFlown(f) { hooks.flown = f; }, set onApart(f) { hooks.apart = f; }, set onMoved(f) { hooks.moved = f; }, set onFrameError(f) { hooks.frameError = f; },
     enableControls(on) { ctl.enabled = on; }, THREE, scene, camera: cam, controls: ctl, renderer: R };

@@ -18,6 +18,9 @@ test('a slide moves along its axis', () => { near(V(1, 1, 1).applyMatrix4(motion
 test('a value stays between shut and open, whatever comes in', () => { assert.deepEqual([-5, 45, 500, NaN, undefined].map(v => between(door(), v)), [0, 45, 90, 0, 0]); });
 test('the handle is near the free edge of a door, at the front of a drawer, in the middle of a sliding door', () => {
   near(holdPoint(THREE, door(), new THREE.Box3(V(1, 0, 1.98), V(2, 2, 2.02))), [1.75, 1, 2]);
+  near(holdPoint(THREE, door({ at: V(0, 0, 0) }), new THREE.Box3(V(1, 0, -0.02), V(2, 2, 0.02))), [1.75, 1, 0]);   // the hinge line is away from the part
+  near(holdPoint(THREE, door({ at: V(0.5, 0, 0) }), new THREE.Box3(V(0, 0, -0.02), V(1, 2, 0.02))), [0.75, 1, 0]);   // a pivot door turns about its middle
+  near(holdPoint(THREE, drawer({ axis: V(0, 0, 3.28) }), new THREE.Box3(V(0, 0, -0.5), V(1, 0.2, 0))), [0.5, 0.1, 0]);   // a file in feet
   near(holdPoint(THREE, drawer(), new THREE.Box3(V(0, 0, -0.5), V(1, 0.2, 0))), [0.5, 0.1, 0]);
   near(holdPoint(THREE, drawer({ axis: V(1, 0, 0) }), new THREE.Box3(V(0, 0, 0), V(0.9, 2, 0.04))), [0.45, 1, 0.02]);
 });
@@ -33,4 +36,9 @@ test('a door with its handle is one part, apart from the wall it touches', () =>
   const root = new THREE.Group(), leaf = new THREE.Group(), box = (x, src) => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)); m.position.x = x; m.userData.src = src; return m; };
   leaf.userData.move = 'door'; leaf.add(box(1, 'a:1'), box(1.2, 'a:2')); root.add(box(0, 'a:1'), leaf);
   const parts = findParts(THREE, root); assert.equal(parts.length, 2); assert.deepEqual(parts.map(p => p.key).sort(), ['a:1#0', 'move:door#0']);
+});
+test('in a model that is one imported file, a door of several meshes is still one part', () => {
+  const root = new THREE.Group(), file = new THREE.Group(), leaf = new THREE.Group(), mesh = () => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+  file.userData.file = 'door.glb'; leaf.userData.move = 'door'; leaf.add(mesh(), mesh()); file.add(mesh(), leaf); root.add(file);
+  const parts = findParts(THREE, root); assert.equal(parts.length, 2); assert.deepEqual(parts.find(p => p.key === 'move:door#0').objects, [leaf]);
 });

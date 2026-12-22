@@ -12,8 +12,15 @@ export function findParts(THREE, root) {
   })(root, '');
   let parts = [...new Set(whole.values())];
   // the model is nothing but one imported file: take that apart instead
-  if (parts.length === 1 && !singles.length && parts[0].objects[0].userData.file) { const one = parts[0], meshes = []; one.objects[0].traverse(o => { if (o.isMesh && !hasMeshAbove(o, one.objects[0])) meshes.push(o); });
-    if (meshes.length > 1) parts = meshes.map(o => ({ objects: [o], key: o.name || one.key })); }
+  if (parts.length === 1 && !singles.length && parts[0].objects[0].userData.file) {
+    const one = parts[0], top = one.objects[0], inside = [], doors = new Map();
+    (function take(o) {
+      const k = o !== top && o.userData.move;
+      if (k) { let p = doors.get(k); if (!p) { doors.set(k, p = { objects: [], key: 'move:' + k }); inside.push(p); } p.objects.push(o); }
+      else if (o.isMesh) inside.push({ objects: [o], key: o.name || one.key });
+      else o.children.forEach(take);
+    })(top);
+    if (inside.length > 1) parts = inside; }
   const bySrc = new Map(); for (const s of singles) { if (!bySrc.has(s.src)) bySrc.set(s.src, []); bySrc.get(s.src).push(s.o); }
   for (const [src, list] of bySrc) for (const objects of touching(list, box)) parts.push({ objects, key: src });
   const seen = new Map();
@@ -32,7 +39,6 @@ export function matchParts(old, next, keys) {
     if (p) out.add(p.key); }
   return out;
 }
-function hasMeshAbove(o, top) { for (let p = o.parent; p && p !== top; p = p.parent) if (p.isMesh) return true; return false; }
 
 // groups of objects whose boxes touch (a small gap is allowed)
 function touching(list, box) {

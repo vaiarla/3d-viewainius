@@ -17,12 +17,19 @@ export function motion(THREE, mv, v = mv.value) {
 // where the handle and the symbol sit, on the shut part (box: its size, in the same coordinates)
 export function holdPoint(THREE, mv, box) {
   const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
-  if (mv.kind === 'hinge') { const pin = pinPoint(mv, c); return pin.clone().add(c.sub(pin).multiplyScalar(1.5)); }   // three quarters of the way to the free edge
-  const a = mv.axis, along = Math.abs(a.x) * s.x + Math.abs(a.y) * s.y + Math.abs(a.z) * s.z;
+  const a = mv.axis.clone().normalize();   // the way of a slide in a file with another unit is not one long
+  if (mv.kind === 'hinge') {   // from the middle halfway to the edge that is away from the hinge
+    const wide = k => s[k] * (1 - Math.abs(a[k])), long = ['x', 'y', 'z'].reduce((p, k) => wide(k) > wide(p) ? k : p), d = c.clone().sub(pinPoint(mv, c));
+    for (const k of ['x', 'y', 'z']) if (s[k] < s[long] * 0.15) d[k] = 0;   // not through the thickness
+    if (d.length() < s[long] * 0.1) { d.set(0, 0, 0); d[long] = 1; d.addScaledVector(a, -d.dot(a)); }   // it turns about its own middle
+    d.normalize(); const reach = Math.min(...['x', 'y', 'z'].map(k => Math.abs(d[k]) > 1e-6 ? s[k] / 2 / Math.abs(d[k]) : Infinity));
+    return c.addScaledVector(d, reach / 2);
+  }
+  const along = Math.abs(a.x) * s.x + Math.abs(a.y) * s.y + Math.abs(a.z) * s.z;
   const thin = Math.min(...['x', 'z'].filter(k => Math.abs(a[k]) < 0.5).map(k => s[k]));   // a sliding door is thin across its way: hold it in the middle
   return thin < along * 0.15 ? c : c.addScaledVector(a, mv.dir * along / 2);   // a drawer: its front
 }
-export const pinPoint = (mv, p) => mv.at.clone().addScaledVector(mv.axis, p.clone().sub(mv.at).dot(mv.axis));
+export const pinPoint = (mv, p) => mv.at.clone().addScaledVector(mv.axis, p.clone().sub(mv.at).dot(mv.axis));   // a hinge's axis is one long
 
 // the value whose place on the screen is nearest to the mouse. path: [x, y, value] along the way. was: the value now; seen
 // from the side a path runs back over itself, and the handle must not jump to the other half
@@ -73,7 +80,7 @@ export function createHandles({ THREE, el, canvas, cam, look, getModel, blocked,
   };
   // after every picture of the model: put the symbols and the handle where their parts are on the screen
   function update() {
-    const m = getModel(); if (m && m !== built) build(m);
+    const m = getModel(); if (m && m !== built) build(m); left = 0;
     svg.style.display = list.length && !busy ? '' : 'none'; if (!list.length || busy) return;
     const mv = current(), way0 = mv && path(mv, 30), ok = way0?.every(Boolean); hold.style.display = ok ? '' : 'none';
     if (ok) {
