@@ -92,10 +92,14 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
       }
       return
     }
-    if b["cmd"] as? String == "restart" {   // after an update: open the app again once this one and its server are gone (at most 10 s)
+    if b["cmd"] as? String == "restart" {   // after an update: quit, stop the server whoever started it, then open the updated app
       let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
-      p.arguments = ["-c", "i=0; while { kill -0 $1 || kill -0 $2; } 2>/dev/null && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done; exec /usr/bin/open \"$3\"", "sh",
-                     String(ProcessInfo.processInfo.processIdentifier), String(server?.processIdentifier ?? ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+      p.arguments = ["-c", """
+        i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done
+        curl -s -m 2 -o /dev/null -X POST "$2api/quit"
+        i=0; while curl -s -m 1 -o /dev/null "$2api/info" && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done
+        exec /usr/bin/open "$3"
+        """, "sh", String(ProcessInfo.processInfo.processIdentifier), url.absoluteString, b["app"] as? String ?? Bundle.main.bundlePath]
       if (try? p.run()) != nil { NSApp.terminate(nil) }
       return
     }

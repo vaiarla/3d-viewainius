@@ -302,24 +302,29 @@ let appInfo = {};   // version and workspace folder, kept so a click can use the
 const loadInfo = () => fetch('/api/info').then(r => r.json()).then(i => { appInfo = i; $('#ver').textContent = `v${i.version} · `; });
 loadInfo();
 // a newer release: a button in the top bar. It updates by itself (Homebrew) or downloads the .dmg in the browser
-let upd = {};
-function showUpdate() {
-  const b = $('#updbtn'); b.hidden = !upd.available && !upd.installed; b.disabled = !!upd.updating;
-  b.textContent = upd.updating ? 'Updating…' : upd.installed ? (mac ? 'Restart to finish' : 'Updated: restart the app') : `Update to ${upd.latest}`;
-}
+let upd = {}, updTimer;
 const updateNote = (title, text) => { $('#updnote').innerHTML = `<b>${esc(title)}</b><span>${esc(text)}</span>`; $('#updnote').hidden = false; };
 $('#updnote').onclick = () => { $('#updnote').hidden = true; };
-const checkUpdate = () => fetch('/api/update').then(r => r.json()).then(u => { upd = u; showUpdate(); }).catch(() => {});
-checkUpdate(); setInterval(checkUpdate, 3600e3);   // the app can stay open for days; the server asks GitHub at most twice a day
-$('#updbtn').addEventListener('click', async () => {
-  if (upd.installed) return mac?.postMessage({ cmd: 'restart' });
-  upd.updating = true; showUpdate();
-  const r = await fetch('/api/update/install', { method: 'POST' }).then(r => r.json()).catch(() => ({ ok: false }));
-  upd.updating = false; if (r.how === 'brew') upd.installed = r.version; showUpdate();
-  if (r.how === 'brew') updateNote(`${r.version} is installed`, 'macOS will block the first start once: open System Settings › Privacy & Security and click Open Anyway.');
-  else if (r.how === 'dmg') updateNote(`Downloading ${upd.latest} in your browser`, 'Quit the app, open the .dmg and drag the app into Applications. Choose Replace.');
-  else if (r.how === 'page') updateNote('Download page opened in your browser', 'Download the .dmg there, quit the app and drag the new one into Applications.');
-  else updateNote('Update failed', 'The app did not answer. Try again, or download the new version from GitHub.');
+function showUpdate(u) {
+  const finished = upd.updating && !u.updating, r = u.result, ready = r?.how === 'brew'; upd = u;
+  const b = $('#updbtn'); b.hidden = !u.available && !ready; b.disabled = u.updating;
+  b.textContent = u.updating ? 'Updating…' : ready ? (mac ? 'Restart to finish' : 'Updated: restart the app') : `Update to ${u.latest}`;
+  if (!finished) return;
+  if (ready) updateNote(`${r.version} is installed`, 'macOS will block the first start once: open System Settings › Privacy & Security and click Open Anyway.');
+  else if (r?.how === 'dmg') updateNote(`Downloading ${u.latest} in your browser`, 'Quit the app, open the .dmg and drag the app into Applications. Choose Replace.');
+  else if (r?.how === 'page') updateNote('Download page opened in your browser', 'Download the .dmg there, quit the app and drag the new one into Applications.');
+  else updateNote('Update failed', 'Try again, or download the new version from GitHub.');
+}
+// the server asks GitHub at most twice a day; while an update runs, this asks the server how it goes
+async function checkUpdate(install) {
+  clearTimeout(updTimer);
+  try { showUpdate(await fetch(install ? '/api/update/install' : '/api/update', { method: install ? 'POST' : 'GET' }).then(r => r.json())); } catch { /* the server is restarting: ask again */ }
+  updTimer = setTimeout(checkUpdate, upd.updating ? 1500 : 3600e3);
+}
+checkUpdate();
+$('#updbtn').addEventListener('click', () => {
+  if (upd.result?.how === 'brew') return mac?.postMessage({ cmd: 'restart', app: upd.result.app });
+  $('#updnote').hidden = true; showUpdate({ ...upd, updating: true }); checkUpdate(true);
 });
 
 // ---------- plugins: read the terms, then one click installs ----------

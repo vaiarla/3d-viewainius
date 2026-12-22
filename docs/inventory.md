@@ -29,7 +29,7 @@ and why it does not fit before building another.
 | Turn a PDF page or an oversized picture into a PNG | `rasterize()` in `platform.mjs` |
 | Start an empty project | `newProject()` in `imports.mjs` (`/api/project/new`, the + tile) |
 | Find an installed tool or app, show a file, open a terminal, anything Mac-only | `platform.mjs`: `findTool()`, `openTerminal()`, `openTerminalScript()`, `sketchupApp()`, `launchApp()`, `reveal()`, `openTerminal()`, `isSystemFolder()` |
-| Is there a newer release; install it | `updateState()`, `installUpdate()` in `server.mjs` (`/api/update`); addresses in `paths.mjs` (`RELEASES_PAGE`, `RELEASES_API`, `CASK`) |
+| Is there a newer release; install it | `updateState()`, `startUpdate()` in `server.mjs` (`/api/update`); addresses in `paths.mjs` (`RELEASES_PAGE`, `RELEASES_API`, `CASK`) |
 | The app's version | `VERSION` in `paths.mjs` (reads the `VERSION` file); the viewer gets it from `/api/info` |
 | Import a file of any supported kind | `importFile()` in `imports.mjs` (one entry point for drop, CLI and Claude's tool) |
 | A reader for a closed format (licence, terms, install) | an entry in `PLUGINS` in `imports.mjs` |

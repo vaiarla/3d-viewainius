@@ -59,5 +59,7 @@ export function isSystemFolder(dir) {
   const up = path.relative(dir, home);   // '' or 'a/b' when dir is home or contains it
   return up === '' || !up.startsWith('..') || ['/Volumes', '/Users', '/Applications', '/System', '/Library'].includes(dir);
 }
+/** Where Homebrew installs the app. */
+export const INSTALLED_APP = '/Applications/3D Viewainius.app';
 /** True when a path is inside an application bundle (which may move, or be a temporary translocated copy). */
 export const insideAppBundle = p => p.includes('.app/');

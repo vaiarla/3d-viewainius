@@ -62,7 +62,7 @@ test('update check: reports a newer release', async () => {
   const u = await fetch(`${B}/api/update`).then(r => r.json());
   assert.equal(u.latest, '99.0.0'); assert.equal(u.available, true);
   assert.match(u.page, /^https:\/\/github\.com\//);
-  assert.equal(u.installed, null); assert.equal(u.updating, false);
+  assert.equal(u.result, null); assert.equal(u.updating, false);
 });
 test('napkin sketch: told to Claude once per change, gone after clear', async () => {
   const post = (route, body) => fetch(`${B}${route}`, { method: 'POST', body });
