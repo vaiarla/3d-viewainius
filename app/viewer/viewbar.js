@@ -29,7 +29,8 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
   // from the height it had to the height it needs; a shut panel is hidden when it has arrived
   let drawn = null, slide = null;
   function glide(was) {
-    const h = open ? shell.offsetHeight : 0; if (!was && !h) return; const at = (h, on) => ({ height: h + 'px', minHeight: 0, opacity: on ? 1 : 0, marginTop: on ? 0 : '-8px' });
+    const h = open ? shell.offsetHeight : 0; if (!was && !h) { if (!open) shell.hidden = true; return; }   // nothing to see, e.g. another tab is open
+    const at = (h, on) => ({ height: h + 'px', minHeight: 0, opacity: on ? 1 : 0, marginTop: on ? 0 : '-8px' });
     slide?.cancel(); slide = shell.animate([at(was, was), at(h, h)], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
     const mine = slide; mine.onfinish = () => { if (slide !== mine) return; slide = null; if (!open) shell.hidden = true; };
   }

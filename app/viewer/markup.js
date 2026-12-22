@@ -138,7 +138,7 @@ export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapki
     if (mode === 'cut') return [pointer, note('Click where to cut')];
     if (mode === 'box') return [pointer, note('Drag a box around what you want to see')];
     if (mode === 'draw') return ['draw', ['arrow', 'circle', 'pen'].map(t => chip(`data-t="${t}"`, t[0].toUpperCase() + t.slice(1), '', drawTool === t)).join('') + '<span class="sep"></span>' + chip('data-a="undo"' + off, 'Undo') + chip('data-a="cleardrawn"' + off, 'Clear')];
-    if (n) return [pointer, note(`<b>${n} selected</b>`) + chip('data-w="hide"', 'Hide', 'Hide (H)') + chip('data-w="only"', stage.look.only ? 'Show all' : 'Isolate', 'Show only this part (I)') + chip('data-w="zoom"', 'Zoom to', 'Zoom to it (Z)') + '<span class="sep"></span>' + chip('data-a="clearsel"', 'Clear')];
+    if (n) return [pointer, note(`<b>${n} selected</b>`) + chip('data-w="hide"', 'Hide', 'Hide (H)') + chip('data-w="only"', stage.look.only ? 'Show all' : 'Isolate', 'Show only this part (I)') + chip('data-w="zoom"', 'Zoom to', 'Zoom to it (Z)') + '<span class="sep"></span>' + back + chip('data-a="clearsel"', 'Clear', d ? 'Takes the selection back; the drawings stay (press D for them)' : '')];
     if (d) return ['draw', note(`<b>${d} drawn</b>`) + back + chip('data-a="cleardrawn"', 'Clear')];
     return mode === 'select' ? [pointer, note('Click a part. Shift + click adds one.')] : [];
   }
@@ -156,6 +156,7 @@ export function createMarkup({ stage, stageEl, bar, tray, menu, getPath, onNapki
     tray.style.left = left + 'px'; tray.style.top = (under ? box.bottom - area.top + 8 : box.top - area.top - tray.offsetHeight - 8) + 'px';
     tray.style.setProperty('--ox', x - left + 'px'); tray.classList.toggle('under', under);
   }
+  new MutationObserver(placeTray).observe(document.querySelector('#err'), { attributeFilter: ['class'] });   // the bar makes room for an error message
   new ResizeObserver(placeTray).observe(stageEl); new ResizeObserver(placeTray).observe(tray);
   bar.onclick = tray.onclick = e => { const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.m) setMode(b.dataset.m); if (b.dataset.w) { parts(b.dataset.w); render(); }
