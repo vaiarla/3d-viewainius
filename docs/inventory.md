@@ -56,7 +56,8 @@ and why it does not fit before building another.
 | Which button or gesture turns, moves, zooms (sets of controls) | `PRESETS`, `actionFor()` in `navigation.js`; the user picks one in Settings (`viewbar.js`) |
 | Moving the camera from code | `stage.goView()` (a model's view), `lookFrom([x, y, z])` (whole model from a side), `fly(pos, target)`, `zoomToBox()`; never `ctl.setLookAt` directly |
 | The point under the mouse, on a corner when near one | `stage.snapPoint()` |
-| Views panel, view cube, saved views (`views.json` beside `model.js`, `/api/views`), Settings dialog | `viewbar.js` |
+| Section cut (filled faces, ghost), see-through, edges: put on from outside, `model.js` stays as it is | `look.js` (`stage.setCut()`, `setSee()`, `setEdges()`); `look.bare(fn)` for a picture without them |
+| Views, Section and Display panels, view cube, saved views (`views.json` beside `model.js`, `/api/views`), Settings dialog | `viewbar.js` |
 | The Elements list (used library items and imported files) and which one the user selected | `elements()` in `imports.mjs`, `buildElements()` in `viewer/main.js`, told to Claude by `elementText()` in `server.mjs` |
 | A small picture of one imported file | `stage.picture()` |
 | A blank sheet to sketch on (the napkin) | `napkin.js`, drawing by the `signature_pad` library; told to Claude by `napkinText()` in `server.mjs` |
