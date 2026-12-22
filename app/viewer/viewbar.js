@@ -1,11 +1,12 @@
-// The bar at the top right and its Views panel: Home, Fit, a cube to look from a side, the model's own views and
-// views the user saved (views.json in the model's folder). Also the Settings dialog with the camera controls.
+// The bar at the top right and its panels. Views: Home, Fit, a cube to look from a side, the model's own views and views
+// the user saved (views.json in the model's folder). Section: a cut through the model. Display: see-through, edges, grid.
+// Reset takes all of it back. Also the Settings dialog with the camera controls.
 import { PRESETS } from './navigation.js';
 
 const SIDES = { Front: [0, 0, 1], Back: [0, 0, -1], Left: [-1, 0, 0], Right: [1, 0, 0], Top: [0, 1, 0] };
 
-export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath, esc, onView, toast }) {
-  let views = [], saved = [], dir = null, active = null, open = false, naming = false, asked = 0;
+export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath, esc, onView, moveCut, toast }) {
+  let views = [], saved = [], dir = null, active = null, open = null, naming = false, asked = 0;
 
   // ---------- the cube: turns with the camera, a click on a side looks from there ----------
   // (Three's own ViewHelper flies the camera itself, past camera-controls, so it can't be used here)
@@ -18,9 +19,9 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
 
   // ---------- the panel ----------
   function draw() {
-    bar.innerHTML = `<button class="chip" data-p="views" aria-pressed="${open}" title="Views, view cube, saved views">Views</button>`;
-    panel.hidden = !open; cube.hidden = !stage.model || !(open || kept()); turn();
+    drawBar(); panel.hidden = !open; cube.hidden = !stage.model || !(open === 'views' || kept()); turn();
     if (!open) return;
+    if (open !== 'views') return open === 'section' ? drawSection() : drawDisplay();
     const row = (attr, name, on, x = '') => `<div class="vr"><button class="vrow" ${attr} aria-pressed="${on}">${esc(name)}</button>${x}</div>`;
     panel.innerHTML = `<div class="vr"><button class="vrow" data-a="home">Home<kbd>0</kbd></button></div><div class="vr"><button class="vrow" data-a="fit">Fit<kbd>F</kbd></button></div>
       <button class="cbx" data-a="keep" aria-pressed="${kept()}"><i></i>Keep cube on screen</button>
@@ -33,17 +34,60 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
     inp.onblur = () => done(false);
   }
+  // which buttons have something switched on; Reset shows only when there is something to take back
+  function drawBar() {
+    const k = stage.look, shown = !!(k.see || k.edges || !stage.gridOn);
+    bar.innerHTML = (k.cut || shown ? '<button class="chip" data-reset title="Take the cut and the display settings back">Reset</button>' : '') +
+      [['views', 'Views', false, 'Views, view cube, saved views'], ['section', 'Section', !!k.cut, 'Cut through the model (X)'], ['display', 'Display', shown, 'See-through, edges, grid (Shift + T)']]
+        .map(([p, n, on, t]) => `<button class="chip${on ? ' set' : ''}" data-p="${p}" aria-pressed="${open === p}" title="${t}">${n}</button>`).join('');
+  }
+  // ---------- section: the position counts from the model's left, bottom or back edge ----------
+  const unit = () => { const [a, b] = stage.look.range(stage.look.cut.axis); return b - a >= 1 ? ['m', 1, 3] : ['mm', 1000, 1]; };
+  function drawSection() {
+    const c = stage.look.cut; if (!c) { open = null; return draw(); }
+    panel.innerHTML = `<div class="r"><span>Position</span><span><input class="num" type="number" step="any"> <small></small></span></div>
+      <div class="track"><input type="range" min="0" max="1000"></div>
+      <div class="r"><span>Axis</span><span class="chips">${[['x', 'X side'], ['y', 'Y height'], ['z', 'Z depth']].map(([k, n]) => `<button class="chip" data-axis="${k}" aria-pressed="${c.axis === k}">${n}</button>`).join('')}</span></div>
+      <div class="chips"><button class="chip" data-a="movecut" title="Click a point on the model: the cut goes there">Move cut</button><button class="chip" data-a="flip" title="Show the other half">Flip</button><button class="chip" data-a="nocut">Remove cut</button></div>`;
+    const [num, bar] = panel.querySelectorAll('input'), go = v => { const [a] = stage.look.range(stage.look.cut.axis); stage.setCut({ at: a + v }); };
+    num.onchange = () => { if (num.value !== '' && Number.isFinite(+num.value)) go(+num.value / unit()[1]); num.blur(); sync(); }; num.onkeydown = e => { if (e.key === 'Enter') num.blur(); if (e.key === 'Escape') { num.value = ''; num.blur(); } e.stopPropagation(); };
+    bar.oninput = () => { const [a, b] = stage.look.range(stage.look.cut.axis); go((b - a) * bar.value / 1000); };
+    sync();
+  }
+  function drawDisplay() {
+    const box = (a, n, on) => `<button class="cbx" data-a="${a}" aria-pressed="${on}"><i></i>${n}</button>`;
+    panel.innerHTML = `<div class="chips"><button class="chip" data-a="solid" aria-pressed="${!stage.look.see}">Solid</button><button class="chip" data-a="see" aria-pressed="${stage.look.see}">Transparent</button></div>${box('edges', 'Show edges', stage.look.edges)}${box('grid', 'Floor grid', stage.gridOn)}`;
+  }
+  // the cut moved (slider, arrow, a reload): the numbers follow, the panel is not rebuilt, so a drag on the slider goes on
+  function sync() {
+    drawBar(); if (open !== 'section') return; const c = stage.look.cut; if (!c) { open = null; return draw(); }
+    const [num, bar] = panel.querySelectorAll('input'), [a, b] = stage.look.range(c.axis), [u, k, d] = unit();
+    if (document.activeElement !== num) num.value = +((c.at - a) * k).toFixed(d); num.nextElementSibling.textContent = u;
+    bar.value = (c.at - a) / (b - a || 1) * 1000; bar.parentElement.style.setProperty('--lo', '0%'); bar.parentElement.style.setProperty('--hi', bar.value / 10 + '%');
+    panel.querySelectorAll('[data-axis]').forEach(x => x.setAttribute('aria-pressed', x.dataset.axis === c.axis));
+  }
+  function toggle(p) {
+    if (!stage.model) return; naming = false; open = open === p ? null : p;
+    if (open === 'section' && !stage.look.cut) stage.setCut({}); draw();
+  }
+  function reset() { stage.setCut(null); stage.setSee(false); stage.setEdges(false); stage.setGrid(true); if (open === 'section') open = null; draw(); }
   async function store(next) {
     const before = saved, at = dir; saved = next;
     const r = await fetch(`/api/views?path=${encodeURIComponent(at)}`, { method: 'POST', body: JSON.stringify(next) }).then(r => r.json()).catch(e => ({ error: e.message }));
     if (r.error) { toast(`The view was not saved: ${r.error}`); if (dir === at) { saved = before; draw(); } }
   }
   function mark(key) { active = key; if (!naming) draw(); }
-  bar.onclick = e => { if (e.target.closest('[data-p]')) { open = !open; naming = false; draw(); } };
+  bar.onclick = e => { const d = e.target.closest('button')?.dataset; if (!d) return; if ('reset' in d) reset(); else toggle(d.p); };
   panel.onclick = e => { const b = e.target.closest('button'), d = b?.dataset; if (!b) return;
     if (d.a === 'home') home(); if (d.a === 'fit') fit();
     if (d.a === 'keep') { localStorage.setItem('keepcube', kept() ? '0' : '1'); draw(); }
     if (d.a === 'save') { naming = true; draw(); }
+    if (d.axis) stage.setCut({ axis: d.axis });
+    if (d.a === 'flip') stage.setCut({ flip: !stage.look.cut.flip });
+    if (d.a === 'movecut') moveCut();
+    if (d.a === 'nocut') { stage.setCut(null); open = null; draw(); }
+    if (d.a === 'solid' || d.a === 'see') { stage.setSee(d.a === 'see'); draw(); }
+    if (d.a === 'edges') { stage.setEdges(!stage.look.edges); draw(); } if (d.a === 'grid') { stage.setGrid(!stage.gridOn); draw(); }
     if ('v' in d) onView(d.v);
     if ('s' in d) { const v = saved[+d.s]; stage.fly(v.pos, v.target); mark('s' + d.s); }
     if ('x' in d) { active = null; store(saved.filter((_, i) => i !== +d.x)); draw(); } };
@@ -63,7 +107,8 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
   drawSettings(); draw();
 
   return {
-    home, fit, showSettings() { drawSettings(); settings.hidden = false; },
+    home, fit, toggle, sync, cutAt(p) { const c = stage.look.cut; if (c) stage.setCut({ at: p['xyz'.indexOf(c.axis)] }); },
+    showSettings() { drawSettings(); settings.hidden = false; },
     // a model was opened or rebuilt
     async build(path, key) {
       if (path !== dir) { dir = path; saved = []; naming = false; }
@@ -73,6 +118,6 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     },
     moved(from, to) { if (dir === from) dir = to; },
     show: mark,   // the app or Claude switched to one of the model's views
-    close() { if (!settings.hidden) { settings.hidden = true; return true; } if (open) { open = false; draw(); return true; } return false; },
+    close() { if (!settings.hidden) { settings.hidden = true; return true; } if (open) { open = null; draw(); return true; } return false; },
   };
 }

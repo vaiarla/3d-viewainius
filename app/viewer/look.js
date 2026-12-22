@@ -1,0 +1,104 @@
+// How the model is shown, without changing the model: a section cut with filled faces and a ghost of the cut-off half,
+// see-through parts, edges. Everything is put on from outside (dress) and can be taken off again; model.js knows nothing of it.
+const CAP = 3, GHOST = 4;   // render layers: closed meshes that get a filled cut face; everything that shows as a ghost
+const AXES = ['x', 'y', 'z'];
+
+// a mesh is closed when every edge is used once in each direction; only then "inside" means something and a cut can be filled
+export function isClosed(geometry, max = 250000) {
+  const p = geometry.attributes.position, ix = geometry.index, n = ix ? ix.count : p?.count || 0; if (!n || n > max * 3) return false;
+  geometry.computeBoundingBox(); const b = geometry.boundingBox, size = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z) || 1, k = 1e5 / size;
+  const ids = new Map(), edges = new Map(), id = new Int32Array(p.count);
+  for (let i = 0; i < p.count; i++) { const key = `${Math.round((p.getX(i) - b.min.x) * k)},${Math.round((p.getY(i) - b.min.y) * k)},${Math.round((p.getZ(i) - b.min.z) * k)}`;   // same place, same corner
+    let v = ids.get(key); if (v === undefined) ids.set(key, v = ids.size); id[i] = v; }
+  const at = i => id[ix ? ix.getX(i) : i], edge = (a, c) => { if (a === c) return; const s = a < c ? 1 : -1, key = s > 0 ? a * 4194304 + c : c * 4194304 + a, v = (edges.get(key) || 0) + s; if (v) edges.set(key, v); else edges.delete(key); };
+  for (let i = 0; i < n; i += 3) { const a = at(i), c = at(i + 1), d = at(i + 2); if (a === c || c === d || a === d) continue; edge(a, c); edge(c, d); edge(d, a); }
+  return edges.size === 0;
+}
+
+export function createLook({ THREE, R, scene, cam, ground, getModel }) {
+  const plane = new THREE.Plane(), other = new THREE.Plane(), closed = new WeakMap(), tools = new THREE.Group(); scene.add(tools);
+  let cut = null, see = false, edges = false, worn = [], lines = [];   // worn: [material, what it was]
+  const basic = o => new THREE.MeshBasicMaterial({ fog: false, ...o });
+  const count = (side, op) => basic({ side, colorWrite: false, depthWrite: false, depthTest: false, clippingPlanes: [plane], stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op });
+  const back = count(THREE.BackSide, THREE.IncrementWrapStencilOp), front = count(THREE.FrontSide, THREE.DecrementWrapStencilOp);
+  const ghost = basic({ color: '#5b6f94', transparent: true, opacity: 0.07, depthWrite: false, clippingPlanes: [other] });
+  // the fill: diagonal lines, as on a drawing
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'); g.fillStyle = '#d9b48a'; g.fillRect(0, 0, 64, 64); g.strokeStyle = '#a8794a'; g.lineWidth = 5;
+  g.beginPath(); for (const d of [-64, 0, 64]) { g.moveTo(d - 8, 72); g.lineTo(d + 72, -8); } g.stroke();
+  const hatch = new THREE.CanvasTexture(cv); hatch.wrapS = hatch.wrapT = THREE.RepeatWrapping; hatch.anisotropy = 8;
+  const cap = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), basic({ map: hatch, side: THREE.DoubleSide, stencilWrite: true, stencilFunc: THREE.NotEqualStencilFunc, stencilRef: 0 }));
+  const capScene = new THREE.Scene(); capScene.add(cap);
+  const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)), new THREE.LineBasicMaterial({ color: '#2A5FFF' })); frame.visible = false; tools.add(frame);
+
+  function strip() {
+    for (const [m, was] of worn) { Object.assign(m, was); m.needsUpdate = true; } worn = [];
+    for (const l of lines) { l.removeFromParent(); l.geometry.dispose(); } lines = [];
+  }
+  const inDims = o => { for (let p = o; p; p = p.parent) if (p.name === 'dims') return true; return false; };
+  // put the cut, the see-through look and the edges on the open model; again after a rebuild or a control changed it
+  function dress() {
+    strip(); const m = getModel(); if (!m) return;
+    R.localClippingEnabled = !!(m.clipping || cut); frame.visible = !!cut;
+    ink.clippingPlanes = cut ? [plane] : null; if (cut) place(m);
+    const seen = new Set(), meshes = [];
+    m.root.traverse(o => { if ((o.isMesh || o.isLine) && !inDims(o)) meshes.push(o); });
+    const matsOf = o => Array.isArray(o.material) ? o.material : [o.material];
+    for (const o of meshes) {   // first decide for every mesh, then change the materials: meshes share them
+      const mats = matsOf(o); o.layers.disable(CAP); o.layers.disable(GHOST);
+      if (cut && o.isMesh && mats.every(x => x.visible !== false)) {
+        o.layers.enable(GHOST);
+        if (!closed.has(o.geometry)) closed.set(o.geometry, isClosed(o.geometry));
+        if (closed.get(o.geometry) && !mats.some(x => x.transparent || x.clippingPlanes?.length)) o.layers.enable(CAP);
+      }
+      if (edges && o.isMesh && !(o.isInstancedMesh && o.count > 200) && o.geometry.attributes.position.count < 300000) outline(o);
+    }
+    for (const o of meshes) for (const x of matsOf(o)) { if (seen.has(x) || !(cut || see)) continue; seen.add(x);
+        worn.push([x, { clippingPlanes: x.clippingPlanes, clipShadows: x.clipShadows, transparent: x.transparent, opacity: x.opacity, depthWrite: x.depthWrite }]);
+        if (cut) { x.clippingPlanes = [...(x.clippingPlanes || []), plane]; x.clipShadows = true; }   // clipShadows: the sun shines into what was cut open
+        if (see && !x.transparent) { x.transparent = true; x.opacity = 0.35; x.depthWrite = false; }
+        x.needsUpdate = true; }
+    ground.receiveShadow = !see;   // seen through a floor, its shadow on the ground right under it shows as rings
+  }
+  const ink = new THREE.LineBasicMaterial({ color: '#2b2622' });
+  function outline(o) {
+    const eg = new THREE.EdgesGeometry(o.geometry, 25), add = mx => { const l = new THREE.LineSegments(mx ? eg.clone().applyMatrix4(mx) : eg, ink); l.raycast = () => {}; o.add(l); lines.push(l); };
+    if (o.isInstancedMesh) { const mx = new THREE.Matrix4(); for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, mx); add(mx); } eg.dispose(); } else add();
+  }
+  function place(m) {
+    // a hair past the position: models often have parts that end exactly on a round number, and a cut on their faces would flicker
+    const hair = m.box.getSize(new THREE.Vector3()).length() * 1e-4, at = cut.at + (cut.flip ? -hair : hair);
+    const n = new THREE.Vector3(); n[cut.axis] = cut.flip ? 1 : -1; plane.set(n, cut.flip ? -at : at); other.copy(plane).negate();
+    const c = m.box.getCenter(new THREE.Vector3()), s = m.box.getSize(new THREE.Vector3()); c[cut.axis] = at;
+    const [w, h] = { x: [s.z, s.y], y: [s.x, s.z], z: [s.x, s.y] }[cut.axis], big = Math.max(s.x, s.y, s.z);
+    for (const o of [cap, frame]) { o.position.copy(c); o.rotation.set(cut.axis === 'y' ? -Math.PI / 2 : 0, cut.axis === 'x' ? Math.PI / 2 : 0, 0); }
+    cap.scale.set(w * 1.02, h * 1.02, 1); frame.scale.set(w * 1.08, h * 1.08, 1); hatch.repeat.set(w / big * 45, h / big * 45);
+  }
+  // after the normal picture: count per pixel how many closed bodies the cut goes through, fill those pixels, add the ghost.
+  // Layers choose the meshes, so nothing in the scene has to be hidden for it.
+  function after() {
+    if (!cut || !getModel()) return;
+    const was = { mask: cam.layers.mask, bg: scene.background, auto: R.autoClear, shadow: R.shadowMap.autoUpdate };
+    scene.background = null; R.autoClear = false; R.shadowMap.autoUpdate = false;
+    try {
+      cam.layers.set(CAP); for (const x of [back, front]) { scene.overrideMaterial = x; R.render(scene, cam); }
+      scene.overrideMaterial = null; cam.layers.set(0); R.render(capScene, cam);
+      cam.layers.set(GHOST); scene.overrideMaterial = ghost; R.render(scene, cam);
+    } finally { scene.overrideMaterial = null; cam.layers.mask = was.mask; scene.background = was.bg; R.autoClear = was.auto; R.shadowMap.autoUpdate = was.shadow; }
+  }
+  const range = axis => { const b = getModel()?.box; return b ? [b.min[axis], b.max[axis]] : [0, 1]; };
+  return {
+    dress, strip, after, range,
+    get cut() { return cut && { ...cut }; }, get see() { return see; }, get edges() { return edges; },
+    // null: no cut. Missing values keep what they were; the cut stays inside the model
+    setCut(c) {
+      if (c) { const axis = AXES.includes(c.axis) ? c.axis : cut?.axis || 'y', [a, b] = range(axis), at = c.at ?? (cut?.axis === axis ? cut.at : (a + b) / 2);
+        const next = { axis, at: Math.min(b, Math.max(a, at)), flip: c.flip ?? cut?.flip ?? false }, moved = cut?.axis === axis && cut.flip === next.flip; cut = next;
+        if (moved) return place(getModel());   // only the position changed: the materials share this plane
+      } else cut = null;
+      dress();
+    },
+    // run something (a card picture) with the model as its model.js made it
+    bare(fn) { if (!(cut || see || edges)) return fn(); const was = [cut, see, edges]; [cut, see, edges] = [null, false, false]; dress(); try { return fn(); } finally { [cut, see, edges] = was; dress(); } },
+    setSee(on) { see = on; dress(); }, setEdges(on) { edges = on; dress(); },
+  };
+}

@@ -3,7 +3,7 @@
 // The same bar holds the tools that are not for Claude: Measure (M), and Move and Zoom to box in the menu of Select.
 // Every change is saved to workspace/.viewer/annotation.{json,png}; a Claude Code hook passes it on
 // with the next message (see bin/viewer context).
-export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onClaude, onSettings }) {
+export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onClaude, onSettings, onCut }) {
   let pointer = 'select', ends = [], length = '', frame = 0;   // pointer: what the first button does; ends: the measured points
   let mode = null, drawTool = 'arrow', sel = [], shapes = [], drawing = null, cam = null, hidden = false, sent = false;
   const cv = document.createElement('canvas'); cv.className = 'markup'; stageEl.append(cv);
@@ -42,9 +42,10 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
     if (d.type === 'box') { const r = stageEl.getBoundingClientRect(); setMode('box'); draw(); stage.zoomToBox(r.left + a[0], r.top + a[1], r.left + b[0], r.top + b[1]); return; }
     if (!shapes.length) cam = stage.getCamera(); d.n = shapes.length + 1; shapes.push(d); hidden = false; draw(); changed(); });
   stageEl.addEventListener('pointerup', e => {
-    if ((mode !== 'select' && mode !== 'measure') || !down || e.button !== 0 || e.target.closest('.float')) return;
+    if (!['select', 'measure', 'cut'].includes(mode) || !down || e.button !== 0 || e.target.closest('.float')) return;
     if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;   // that was a drag (orbit), not a click
     if (mode === 'measure') return measure(e);
+    if (mode === 'cut') { const p = stage.snapPoint(e.clientX, e.clientY); if (p) { setMode('cut'); onCut(p); } return; }
     const hit = stage.pick(e.clientX, e.clientY);
     if (!hit) { if (!e.shiftKey) { sel = []; stage.clearSelection(); changed(); } return; }
     if (!e.shiftKey) sel = []; sel.push(hit); stage.mark(hit, e.shiftKey); changed();
@@ -106,7 +107,7 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
   function fill() {
     const n = sel.length, d = shapes.length;
     bar.innerHTML = `<button class="chip" data-m="${pointer}" aria-pressed="${mode === pointer}" title="${pointer === 'move' ? 'Drag to move the model' : 'Select parts for Claude (S)'}">${pointer === 'move' ? 'Move' : '<u>S</u>elect'}</button><button class="chip more" data-a="menu" title="More pointer tools, settings"><svg width="10" height="10" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4"/></svg></button><button class="chip" data-m="measure" aria-pressed="${mode === 'measure'}" title="Measure between two points (M)"><u>M</u>easure</button><span class="sep"></span><button class="chip" data-m="draw" aria-pressed="${mode === 'draw'}" title="Draw arrows, circles and lines for Claude (D)"><u>D</u>raw</button><button class="chip" data-a="napkin" title="Sketch what you want on a blank sheet (N)"><u>N</u>apkin</button><button class="chip go" data-a="claude" title="Jump to Claude Code, the window where you type what you want. Starts it if it is not open.">Go to Claude</button>` +
-      (mode === 'measure' ? `<span class="sep"></span><span class="note">${length || (ends.length ? 'Click the second point' : 'Click the first point')}</span>` : mode === 'box' ? '<span class="sep"></span><span class="note">Drag a box around what you want to see</span>' : '') +
+      (mode === 'measure' ? `<span class="sep"></span><span class="note">${length || (ends.length ? 'Click the second point' : 'Click the first point')}</span>` : mode === 'cut' ? '<span class="sep"></span><span class="note">Click where to cut</span>' : mode === 'box' ? '<span class="sep"></span><span class="note">Drag a box around what you want to see</span>' : '') +
       (mode === 'draw' ? `<span class="sep"></span>${['arrow', 'circle', 'pen'].map(t => `<button class="chip" data-t="${t}" aria-pressed="${drawTool === t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}<button class="chip" data-a="undo">Undo</button>` : '') +
       (n || d ? `<span class="sep"></span><span class="note">${[n && `${n} selected`, d && `${d} drawn`].filter(Boolean).join(' · ')} · ${sent ? 'Claude has seen this' : 'Claude sees this with your next message'}</span>` +
         (hidden ? `<button class="chip" data-a="restore">Back to drawing view</button>` : '') + `<button class="chip" data-a="clear">Clear</button>` : '');
@@ -133,6 +134,7 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
   return {
     key(e) { if (e.key === 's' || e.key === 'v') setMode('select'); if (e.key === 'm') setMode('measure'); if (e.key === 'd') setMode('draw'); if (e.key === 'Escape') { if (mode) setMode(mode); else clear(); } },
     unmeasure() { if (ends.length) { unmeasure(); render(); } },   // the model was rebuilt: the points may be somewhere else now
+    moveCut() { if (mode !== 'cut') setMode('cut'); },
     clear, consumed() { sent = true; render(); },
   };
 }

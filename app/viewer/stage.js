@@ -4,6 +4,7 @@ import { THREE } from './three.js';
 import { makeKit } from './kit.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';   // github.com/gkjohnson/three-mesh-bvh (MIT)
 import { createNavigation } from './navigation.js';
+import { createLook } from './look.js';
 import CameraControls from 'camera-controls';   // github.com/yomotsu/camera-controls (MIT)
 CameraControls.install({ THREE });
 
@@ -20,7 +21,7 @@ function speedUpPicking(root) {
 }
 
 export function createStage(el, { base = '/ws/' } = {}) {
-  const R = new THREE.WebGLRenderer({ antialias: true });
+  const R = new THREE.WebGLRenderer({ antialias: true, stencil: true });   // stencil: the filled faces of a section cut
   R.setPixelRatio(Math.min(devicePixelRatio, 2)); R.outputColorSpace = THREE.SRGBColorSpace;
   R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
   el.prepend(R.domElement);
@@ -41,10 +42,11 @@ export function createStage(el, { base = '/ws/' } = {}) {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: '#757877', roughness: 1, envMapIntensity: .1 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
   const marks = new THREE.Group(), tools = new THREE.Group(); scene.add(marks, tools);   // selection outlines and the measured line (not part of the model)
-  let grid = null;
+  let grid = null, gridOn = true;
   const kit = makeKit(THREE);
   const glb = new THREE.GLTFLoader();
 
+  const look = createLook({ THREE, R, scene, cam, ground, getModel: () => model });
   let model = null, labelsOn = true, dirty = true, size = 1, lang = 'en';
   const hooks = { changed: null, frameError: null };
   const tr = x => x == null ? '' : typeof x === 'function' ? x(lang) : typeof x === 'object' && !Array.isArray(x) ? (x[lang] ?? x.en ?? Object.values(x)[0]) : String(x);
@@ -194,7 +196,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
     if (grid) { scene.remove(grid); grid.geometry.dispose(); grid.material.dispose(); }
     const step = Math.pow(10, Math.floor(Math.log10(size / 3))), n = Math.ceil(size * 4 / step);
     grid = new THREE.GridHelper(n * step, n, '#646766', '#6c6f6e'); grid.material.transparent = true; grid.material.opacity = .5;
-    grid.position.set(Math.round(c.x / step) * step, ground.position.y + size * 0.0004, Math.round(c.z / step) * step); scene.add(grid);
+    grid.position.set(Math.round(c.x / step) * step, ground.position.y + size * 0.0004, Math.round(c.z / step) * step); scene.add(grid); grid.visible = gridOn;
     sun.position.set(c.x - size * 0.5, c.y + size * 1.1, c.z + size * 0.85); sun.target.position.copy(c);
     const r = size * 0.75; Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: size * 0.1, far: size * 4 });
     const big = size > 20; if (sun.shadow.mapSize.x !== (big ? 4096 : 2048)) { sun.shadow.mapSize.set(big ? 4096 : 2048, big ? 4096 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null; }
@@ -223,13 +225,14 @@ export function createStage(el, { base = '/ws/' } = {}) {
          L.visible = o.visible; L.groups.forEach(g => g.visible = o.visible); } });
       next.controls.forEach(c => { const o = old.controls.find(x => x.key === c.key && x.type === c.type); if (o) c.value = o.value; });
     }
+    if (old && !keepCamera) look.setCut(null);   // another model: the cut was made for this one
     // control callbacks run before the swap: if one throws, the last good model stays on screen
     try { for (const c of next.controls) await c.fn?.(c.value); } catch (e) { dispose(next.root); throw e; }
-    if (old) { scene.remove(old.root); dispose(old.root); }
+    if (old) { look.strip(); scene.remove(old.root); dispose(old.root); }
     clearSelection();
     if (!next.langs.has(lang)) lang = next.langs.has('en') || !next.langs.size ? 'en' : [...next.langs][0];
     model = next; model.box = box; scene.add(model.root); setTimeout(() => speedUpPicking(next.root));
-    R.localClippingEnabled = model.clipping;
+    if (look.cut) look.setCut({}); look.dress(); showGrip();
     fit(box);
     if (!keepCamera) goView(model.views[0]?.key, true);
     dirty = true; return report();
@@ -268,7 +271,8 @@ export function createStage(el, { base = '/ws/' } = {}) {
   async function setControl(key, value) {
     const c = model?.controls.find(c => c.key === key); if (!c) return;
     c.value = c.type === 'slider' ? (c.range ? String(value).split(',').map(Number).sort((a, b) => a - b) : +value) : c.type === 'toggle' ? !!value : value;
-    await c.fn?.(c.value); dirty = true; hooks.changed?.();
+    look.strip(); try { await c.fn?.(c.value); } finally { look.dress(); }   // the model changes its own materials, not ours
+    dirty = true; hooks.changed?.();
   }
   function setLang(l) { lang = l; model?.root.traverse(o => { if (o.userData.isLabel) o.element.textContent = tr(o.userData.text); }); dirty = true; hooks.changed?.(); }
 
@@ -281,7 +285,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       size_m: { x: r(sz.x), y: r(sz.y), z: r(sz.z) }, min: b.min.toArray().map(r), max: b.max.toArray().map(r),
       layers: [...model.layers.values()].map(L => L.key), views: model.views.map(v => v.key),
       controls: Object.fromEntries(model.controls.map(c => [c.key, c.value])), lang,
-      items: [...new Set(model.items)], loaded: [...new Set(model.loaded)], warnings, camera: getCamera() };
+      items: [...new Set(model.items)], loaded: [...new Set(model.loaded)], warnings, camera: getCamera(), ...(look.cut ? { section: look.cut } : {}) };
   }
 
   // ---------- turning: a drag that starts on the model turns around the spot under the mouse ----------
@@ -335,6 +339,22 @@ export function createStage(el, { base = '/ws/' } = {}) {
   }
   // a measured line on the model: up to two points and a text. It stays in place when the camera moves
   const css = (cls, text, at) => { const e = document.createElement('div'); e.className = cls; e.textContent = text; const o = new THREE.CSS2DObject(e); o.position.set(...at); tools.add(o); };
+  // an arrow on the cut to drag it with
+  let grip = null;
+  function showGrip() {
+    const c = look.cut; if (!c || !model) { if (grip) { grip.removeFromParent(); grip.element.remove(); grip = null; } return; }
+    if (!grip) { const e = document.createElement('div'); e.className = 'grip'; e.title = 'Drag to move the cut'; e.innerHTML = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v14M5 6l4-4 4 4M5 12l4 4 4-4"/></svg>';
+      grip = new THREE.CSS2DObject(e); scene.add(grip);
+      e.onpointerdown = ev => { if (ev.button) return; ev.preventDefault(); ev.stopPropagation(); e.setPointerCapture(ev.pointerId); const c0 = look.cut, x0 = ev.clientX, y0 = ev.clientY, [sx, sy] = along(c0), len = sx * sx + sy * sy || 1;
+        e.onpointermove = m => { look.setCut({ at: c0.at + ((m.clientX - x0) * sx + (m.clientY - y0) * sy) / len }); showGrip(); hooks.changed?.(); };
+        e.onpointerup = e.onpointercancel = u => { u.stopPropagation(); e.onpointermove = null; }; }; }
+    model.box.getCenter(grip.position); grip.position[c.axis] = c.at; dirty = true;
+  }
+  // how many pixels, right and down, one metre along the cut's axis is on the screen, at the arrow
+  function along(c) { const a = grip.position.clone(), b = a.clone(), u = model.box.getSize(new THREE.Vector3()).length() / 100; b[c.axis] += u; a.project(cam); b.project(cam);
+    return [(b.x - a.x) / 2 * el.clientWidth / u, -(b.y - a.y) / 2 * el.clientHeight / u]; }
+  function turnGrip() { if (!grip) return; const [x, y] = along(look.cut); grip.element.firstChild.style.transform = `rotate(${Math.atan2(y, x) + Math.PI / 2}rad)`; }
+  function setCut(c) { look.setCut(c); showGrip(); dirty = true; hooks.changed?.(); }
   function showMeasure(pts = [], text = '') {
     tools.children.slice().forEach(o => { tools.remove(o); o.element?.remove(); o.geometry?.dispose(); o.material?.dispose(); });
     pts.forEach(p => css('mdot', '', p));
@@ -387,10 +407,10 @@ export function createStage(el, { base = '/ws/' } = {}) {
   function snapshot({ view, width, labels = true, overlay } = {}) {
     const saved = getCamera();
     if (view !== undefined) goView(view, true, { cameraOnly: true });
-    tools.visible = labels; render(); tools.visible = true;   // no measurement on a card picture
     const src = R.domElement, k = src.width / el.clientWidth;
     let out = document.createElement('canvas'); out.width = src.width; out.height = src.height;
-    const c = out.getContext('2d'); c.drawImage(src, 0, 0);
+    const c = out.getContext('2d'), shoot = () => { render(); c.drawImage(src, 0, 0); };
+    if (labels) shoot(); else { tools.visible = false; look.bare(shoot); tools.visible = true; }   // a card picture: no measurement, no cut
     if (labels) { const er = el.getBoundingClientRect();
       labelsEl.querySelectorAll('.lb').forEach(e => { if (e.style.display === 'none') return; const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
         if (r.width === 0 || r.right < er.left || r.left > er.right || r.bottom < er.top || r.top > er.bottom) return;
@@ -433,7 +453,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       let vis = labelsOn || o.userData.style === 'dm'; for (let p = o.parent; p && vis; p = p.parent) if (!p.visible) vis = false;
       if (vis && o.userData.when) { try { vis = !!o.userData.when(); } catch { vis = false; } }
       o.visible = vis; });
-    R.render(scene, cam); LR.render(scene, cam);
+    R.render(scene, cam); look.after(); turnGrip(); LR.render(scene, cam);
   }
   const resize = () => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; R.setSize(w, h); LR.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; };
   new ResizeObserver(resize).observe(el); resize();
@@ -447,7 +467,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   }
   requestAnimationFrame(tick);
 
-  return { load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
+  return { load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, look, setCut, setSee(on) { look.setSee(on); dirty = true; }, setEdges(on) { look.setEdges(on); dirty = true; }, setGrid(on) { gridOn = on; if (grid) grid.visible = on; dirty = true; }, get gridOn() { return gridOn; }, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
     get model() { return model; }, get labelsOn() { return labelsOn; }, get lang() { return lang; },
     set onChanged(f) { hooks.changed = f; }, set onFrameError(f) { hooks.frameError = f; },
     enableControls(on) { ctl.enabled = on; }, THREE, scene, camera: cam, controls: ctl, renderer: R };
