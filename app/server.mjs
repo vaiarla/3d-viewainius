@@ -44,28 +44,36 @@ function body(req, max = Infinity) { return new Promise((ok, no) => { const b = 
 function json(res, code, obj) { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj, null, 2)); }
 // ---------- updates: ask once in a while what the newest release is; never downloads anything by itself ----------
 const UPDATE_CHECK_MS = 12 * 3600e3;
-let updateCache = { at: 0, latest: null };
+let updateCache = { at: 0, latest: null, dmg: null }, updating = null, installed = null;   // installed: the newer version now on disk, waiting for a restart
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 async function updateState() {
   if (Date.now() - updateCache.at > UPDATE_CHECK_MS) {
-    let latest = null;
+    let latest = null, dmg = null;
     try {
       const r = await fetch(RELEASES_API, { headers: { 'user-agent': '3d-viewainius', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
-      if (r.ok) latest = String((await r.json()).tag_name || '').replace(/^v/, '') || null;
+      if (r.ok) {
+        const rel = await r.json(); latest = String(rel.tag_name || '').replace(/^v/, '') || null;
+        dmg = (rel.assets || []).map(a => String(a.browser_download_url)).find(u => u.startsWith(`${RELEASES_PAGE}/download/`) && u.endsWith('.dmg')) || null;
+      }
     } catch { /* offline, or nothing published yet: no update shown */ }
-    updateCache = { at: Date.now(), latest: /^\d+(\.\d+)*$/.test(latest || '') ? latest : null };
+    updateCache = { at: Date.now(), latest: /^\d+(\.\d+)*$/.test(latest || '') ? latest : null, dmg };
   }
   const { latest } = updateCache;
-  return { current: VERSION, latest, available: !!latest && newer(latest, VERSION), page: RELEASES_PAGE };
+  return { current: VERSION, latest, available: !!latest && newer(latest, VERSION), page: RELEASES_PAGE, updating: !!updating, installed };
 }
-// installed with Homebrew: let Homebrew replace the app. Otherwise open the download page.
-async function installUpdate() {
-  const brew = findTool('brew');
+// installed with Homebrew: let Homebrew replace the app. Otherwise, or when Homebrew has no newer one, download the .dmg in the browser.
+const installUpdate = () => updating ||= doInstall().finally(() => { updating = null; });   // a second click joins the first
+async function doInstall() {
+  if (installed) return { how: 'brew', ok: true, version: installed };
+  const brew = insideAppBundle(APP) && findTool('brew');   // not from a source copy: that would replace the installed app beside it
   if (brew && (await runOut(brew, ['list', '--cask', CASK])).ok) {
-    const r = await runOut(brew, ['upgrade', '--cask', CASK]);
-    return { how: 'brew', ok: r.ok, log: r.out.slice(-2000) };
+    await runOut(brew, ['update']);
+    await runOut(brew, ['upgrade', '--cask', CASK]);
+    // brew also reports success when it found nothing to upgrade: believe only the version that is on disk now
+    let disk = ''; try { disk = fs.readFileSync(path.join(path.dirname(APP), 'VERSION'), 'utf8').trim(); } catch {}
+    if (/^\d+(\.\d+)*$/.test(disk) && newer(disk, VERSION)) { installed = disk; return { how: 'brew', ok: true, version: disk }; }
   }
-  openUrl(RELEASES_PAGE); return { how: 'page', ok: true };
+  await updateState(); openUrl(updateCache.dmg || RELEASES_PAGE); return { how: updateCache.dmg ? 'dmg' : 'page', ok: true };
 }
 
 // a Claude session belongs to this workspace when it runs inside it, or in the folder that holds it

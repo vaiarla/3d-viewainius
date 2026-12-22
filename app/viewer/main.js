@@ -301,12 +301,25 @@ setupState().then(s => { if (!s.seen && !s.chosen) showSetup(); });
 let appInfo = {};   // version and workspace folder, kept so a click can use them without waiting
 const loadInfo = () => fetch('/api/info').then(r => r.json()).then(i => { appInfo = i; $('#ver').textContent = `v${i.version} · `; });
 loadInfo();
-// a newer release: say so next to the version; one click updates (Homebrew) or opens the download page
-fetch('/api/update').then(r => r.json()).then(u => { if (u.available) { $('#upd').textContent = `update to ${u.latest} · `; $('#upd').hidden = false; } }).catch(() => {});
-$('#upd').addEventListener('click', async () => {
-  toast('Updating…', 600000);
+// a newer release: a button in the top bar. It updates by itself (Homebrew) or downloads the .dmg in the browser
+let upd = {};
+function showUpdate() {
+  const b = $('#updbtn'); b.hidden = !upd.available && !upd.installed; b.disabled = !!upd.updating;
+  b.textContent = upd.updating ? 'Updating…' : upd.installed ? (mac ? 'Restart to finish' : 'Updated: restart the app') : `Update to ${upd.latest}`;
+}
+const updateNote = (title, text) => { $('#updnote').innerHTML = `<b>${esc(title)}</b><span>${esc(text)}</span>`; $('#updnote').hidden = false; };
+$('#updnote').onclick = () => { $('#updnote').hidden = true; };
+const checkUpdate = () => fetch('/api/update').then(r => r.json()).then(u => { upd = u; showUpdate(); }).catch(() => {});
+checkUpdate(); setInterval(checkUpdate, 3600e3);   // the app can stay open for days; the server asks GitHub at most twice a day
+$('#updbtn').addEventListener('click', async () => {
+  if (upd.installed) return mac?.postMessage({ cmd: 'restart' });
+  upd.updating = true; showUpdate();
   const r = await fetch('/api/update/install', { method: 'POST' }).then(r => r.json()).catch(() => ({ ok: false }));
-  toast(r.how === 'page' ? 'Download page opened in your browser' : r.ok ? 'Updated: quit and reopen 3D Viewainius' : 'Update failed: run brew upgrade --cask 3d-viewainius', 8000);
+  upd.updating = false; if (r.how === 'brew') upd.installed = r.version; showUpdate();
+  if (r.how === 'brew') updateNote(`${r.version} is installed`, 'macOS will block the first start once: open System Settings › Privacy & Security and click Open Anyway.');
+  else if (r.how === 'dmg') updateNote(`Downloading ${upd.latest} in your browser`, 'Quit the app, open the .dmg and drag the app into Applications. Choose Replace.');
+  else if (r.how === 'page') updateNote('Download page opened in your browser', 'Download the .dmg there, quit the app and drag the new one into Applications.');
+  else updateNote('Update failed', 'The app did not answer. Try again, or download the new version from GitHub.');
 });
 
 // ---------- plugins: read the terms, then one click installs ----------

@@ -92,6 +92,13 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
       }
       return
     }
+    if b["cmd"] as? String == "restart" {   // after an update: open the app again once this one and its server are gone (at most 10 s)
+      let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
+      p.arguments = ["-c", "i=0; while { kill -0 $1 || kill -0 $2; } 2>/dev/null && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done; exec /usr/bin/open \"$3\"", "sh",
+                     String(ProcessInfo.processInfo.processIdentifier), String(server?.processIdentifier ?? ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+      if (try? p.run()) != nil { NSApp.terminate(nil) }
+      return
+    }
     guard b["cmd"] as? String == "snapshot", let id = b["id"] as? String else { return }
     web.takeSnapshot(with: nil) { img, _ in
       guard let img = img, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) else { return }
