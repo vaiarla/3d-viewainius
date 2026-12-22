@@ -239,3 +239,24 @@ test('move between Library and Projects: never overwrites, never breaks a projec
   assert.equal((await move(m.path)).path, 'projects/villa-2'); assert.ok(fs.existsSync(path.join(ws, 'projects/villa-2/project.json'))); assert.ok(!fs.existsSync(path.join(ws, 'projects/villa-2/item.json')));
   for (const p of ['projects/..', 'library', '../x', 'projects/none']) assert.equal((await move(p)).code, 400);
 });
+test('importing never loses work: assemblies, same names, a model written meanwhile', async () => {
+  const asm = fs.readFileSync(path.join(app, 'node_modules/occt-import-js/test/testfiles/cax-if/s1-c5-214/s1-c5-214.stp'));   // glTF-Transform prints while it converts this one
+  const [a, neu] = await Promise.all([drop('asm.stp', asm, { to: 'library' }), fetch(`${B}/api/project/new`, { method: 'POST' }).then(r => r.json())]);
+  assert.equal(a.path, 'library/items/asm', a.error);
+  const glb = await boxGlb(), one = await drop('part.glb', glb, { to: 'projects' }), two = await drop('part.glb', glb, { to: 'preview', target: one.path });
+  assert.equal(one.file, 'projects/part/imports/part/source.glb'); assert.equal(two.file, 'projects/part/imports/part-2/source.glb');
+  const wait = drop('late.stp', asm, { to: 'preview', target: neu.path }), mine = 'export default () => {}   // written by Claude while the file was converting';
+  while (!fs.existsSync(path.join(ws, neu.path, 'imports/late'))) await new Promise(r => setTimeout(r, 5));
+  fs.writeFileSync(path.join(ws, neu.path, 'model.js'), mine);
+  const busy = await fetch(`${B}/api/move?path=${neu.path}`, { method: 'POST' }); assert.equal(busy.status, 409); assert.match((await busy.json()).error, /still importing/);
+  assert.equal((await wait).shown, false); assert.equal(readWs(neu.path, 'model.js'), mine);
+});
+test('move stops for an item used by a project of the same name or in a loop, and for a damaged json', async () => {
+  const move = p => fetch(`${B}/api/move?path=${p}`, { method: 'POST' }).then(r => r.status), glb = await boxGlb();
+  const item = await drop('barn.glb', glb, { to: 'library' }), proj = await drop('barn.glb', glb, { to: 'projects' });
+  assert.equal(path.basename(item.path), path.basename(proj.path));
+  fs.writeFileSync(path.join(ws, proj.path, 'model.js'), "export default async ({ place }) => { for (const id of ['barn']) await place(id); }");
+  assert.equal(await move(item.path), 409);
+  fs.writeFileSync(path.join(ws, proj.path, 'project.json'), '{ "name": "Barn", "notes": ["keep"], }');
+  assert.equal(await move(proj.path), 409); assert.match(readWs(proj.path, 'project.json'), /keep/);
+});

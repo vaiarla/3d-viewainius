@@ -385,6 +385,7 @@ function connect() {
     if (m.type === 'window') mac?.postMessage({ cmd: 'snapshot', id: m.id });
     if (m.type === 'consumed') markup.consumed();
     if (m.type === 'napkin-seen') napkin.consumed();
+    if (m.type === 'moved' && current === m.from) { current = m.to; if (lastGood === m.from) lastGood = m.to; }   // same model, new folder: its marks stay
     if (m.type === 'open') { tab('preview'); open(m.path); }
     if (m.type === 'plugin') pluginEvent(m);
     if (m.type === 'workspace') { refreshLists(); setupState(); loadInfo(); }

@@ -77,7 +77,13 @@ export function newProject(WS) {
 //   'preview'  into the project the preview shows (target); a new project when it shows none
 //   'library'  a new library item (models only)      'projects'  always a new project
 // Without `to` (Claude's import tool): as 'preview', but STEP becomes a library item.
-export async function importFile({ WS, OUT, buf, name, target, to, send }) {
+const busy = [];   // folders an import is still writing into: they must not move
+export const importing = dir => busy.includes(dir);
+export async function importFile(o) {
+  let held = null;
+  try { return await importInto({ ...o, hold: dir => { held = dir; busy.push(dir); } }); } finally { if (held) busy.splice(busy.indexOf(held), 1); }
+}
+async function importInto({ WS, OUT, buf, name, target, to, send, hold }) {
   const env = { ...process.env, VIEWAINIUS_WORKSPACE: WS };
   const ext = path.extname(name).toLowerCase(), kind = KIND[ext];
   if (!kind) throw new Error(`can't import ${ext || 'this file'} yet: drop ${ACCEPTS.join(' ')}`);
@@ -91,28 +97,35 @@ export async function importFile({ WS, OUT, buf, name, target, to, send }) {
 
   let dir = !library && to !== 'projects' && /^projects\/[^/.][^/]*$/.test(target || '') && has(path.join(WS, target, 'model.js')) ? target : null, created = false;   // only a project folder directly under projects/
   if (!dir) { const home = library ? 'library/items' : 'projects'; dir = `${home}/${freeId(path.join(WS, home), base)}`; created = true; }
-  const idir = path.join(WS, dir, 'imports', base); fs.mkdirSync(idir, { recursive: true });
+  hold(dir);
+  // a second model of the same name gets its own folder: the first may be placed already. A plan or SKP replaces its older version.
+  const sub = kind === 'glb' || kind === 'step' ? freeId(path.join(WS, dir, 'imports'), base) : base;
+  const idir = path.join(WS, dir, 'imports', sub); fs.mkdirSync(idir, { recursive: true });
   const src = path.join(idir, `source${ext}`); fs.writeFileSync(src, buf);
-  const rel = `imports/${base}`;
+  const rel = `imports/${sub}`;
   const undo = () => { if (created) fs.rmSync(path.join(WS, dir), { recursive: true, force: true }); };   // no half-made folder (we just created it)
   const starter = (code, size) => {   // a new folder always gets model.js and its json, so its card opens
     fs.writeFileSync(path.join(WS, dir, 'model.js'), code);
     if (library) writeNew(path.join(WS, dir), 'item.json', itemMeta({ id: path.basename(dir), name: title, kind, from: name, size }));
     else fs.writeFileSync(path.join(WS, dir, 'project.json'), JSON.stringify({ name: title, category: 'project', notes: [`Started from ${name} (dropped ${new Date().toISOString().slice(0, 10)}).`] }, null, 2));
   };
-  const fresh = created || untouched(path.join(WS, dir, 'model.js'));   // nothing of the user's in model.js yet: the dropped file may become the starting model
+  // nothing of the user's in model.js yet: the dropped file may become the starting model. Asked again after every wait: Claude may have written it meanwhile
+  const isFresh = () => { const f = path.join(WS, dir, 'model.js'); return !has(f) || untouched(f); };
+  let fresh = isFresh();
   const what = library ? 'library item' : 'project';
 
   if (kind === 'glb' || kind === 'step') {
     let file = `${rel}/source.glb`, size = null, offset = null, check = '';
     if (kind === 'step') {
       say('converting STEP'); file = `${rel}/model.glb`;
-      try { size = Object.values(JSON.parse(await run(process.execPath, [path.join(APP, 'importers/step.mjs'), src, base, '--out', idir], { env })).size_mm).map(v => v / 1000); }
-      catch (e) { undo(); throw e; }
+      try {
+        await run(process.execPath, [path.join(APP, 'importers/step.mjs'), src, base, '--out', idir], { env });
+        size = Object.values(JSON.parse(fs.readFileSync(path.join(idir, 'import-report.json'), 'utf8')).size_mm).map(v => v / 1000);   // the report, not the output: libraries print there too
+      } catch (e) { fs.rmSync(idir, { recursive: true, force: true }); undo(); throw e; }
       check = ' Check its size and up axis against the datasheet (STEP up axis varies by supplier).';
     } else try { ({ size, offset } = JSON.parse(await run(process.execPath, [path.join(APP, 'importers/measure-glb.mjs'), src]))); }
     catch { check = ' Its size could not be measured: check it, and where its origin is.'; }   // the viewer may still load it
-    if (fresh) starter(modelCode({ from: name, rel: file, size, offset }), size);
+    fresh = isFresh(); if (fresh) starter(modelCode({ from: name, rel: file, size, offset }), size);
     return note(OUT, { name, kind, path: dir, created, shown: fresh, file: `${dir}/${file}`,
       summary: (fresh ? `${what} ${dir} shows it` : `saved in ${dir}; not placed yet: add \`const g = await loadGLB('${file}')\` to ${dir}/model.js and set g.position` + (offset ? ` (g.position.set(${offset.map(v => +v.toFixed(4)).join(', ')}) puts the centre of its front bottom edge at 0, 0, 0)` : ''))
         + (size ? `. Size ${size.map(v => +v.toFixed(3)).join(' × ')} m (width × height × depth).` : '.') + check });
@@ -124,7 +137,7 @@ export async function importFile({ WS, OUT, buf, name, target, to, send }) {
     try { await run(process.execPath, ['--max-old-space-size=8192', path.join(APP, 'importers/dxf.mjs'), src, idir], { env }); }
     catch (e) { undo(); throw e; }
     const m = JSON.parse(fs.readFileSync(path.join(idir, 'underlay.json'), 'utf8'));
-    if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title));
+    fresh = isFresh(); if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title));
     const shown = m.layers.filter(l => l.visible);
     return note(OUT, { name, kind, path: dir, created, shown: fresh, file: `${dir}/${rel}/underlay.json`,
       summary: `2D plan ${m.size_m.join(' × ')} m (units ${m.units}), ${m.segments} line segments, ${shown.length} of ${m.layers.length} layers shown, ${m.texts.length} texts`
@@ -142,7 +155,7 @@ export async function importFile({ WS, OUT, buf, name, target, to, send }) {
     }
     const size_m = [PICTURE_ASSUMED_WIDTH_M, +(PICTURE_ASSUMED_WIDTH_M * px.height / px.width).toFixed(3)];
     fs.writeFileSync(path.join(idir, 'underlay.json'), JSON.stringify({ kind: 'picture', source: name, image, px: [px.width, px.height], size_m, scale: 'assumed', layers: [], texts: [], warnings: [] }, null, 2));
-    if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title));
+    fresh = isFresh(); if (fresh) starter(PLAN_MODEL(`${rel}/underlay.json`, title));
     return note(OUT, { name, kind: pdf ? 'pdf' : 'picture', path: dir, created, shown: fresh, file: `${dir}/${rel}/underlay.json`,
       summary: `${pdf ? 'PDF (first page only, as a picture)' : 'picture'} ${px.width} × ${px.height} px: read ${dir}/${rel}/${pdf ? 'source.pdf' : image} to see what it shows`
         + (fresh ? `; project ${dir} already shows it flat on the ground` : `; not placed yet: add \`await underlay('${rel}/underlay.json', { at: [x, 0, z], rot, width })\` to ${dir}/model.js`)
