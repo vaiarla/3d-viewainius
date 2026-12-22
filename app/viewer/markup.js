@@ -40,7 +40,7 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
   cv.addEventListener('pointerup', () => { if (!drawing) return; const d = drawing; drawing = null;
     const [a, b] = [d.pts[0], d.pts[d.pts.length - 1]]; if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 6 && d.type !== 'pen') { draw(); return; }
     if (d.type === 'box') { const r = stageEl.getBoundingClientRect(); setMode('box'); draw(); stage.zoomToBox(r.left + a[0], r.top + a[1], r.left + b[0], r.top + b[1]); return; }
-    if (!shapes.length) cam = stage.getCamera(); d.n = shapes.length + 1; shapes.push(d); hidden = false; draw(); changed(); });
+    if (!shapes.length) { cam = stage.getCamera(); stage.look.keep(true); } d.n = shapes.length + 1; shapes.push(d); hidden = false; draw(); changed(); });
   stageEl.addEventListener('pointerup', e => {
     if (!['select', 'measure', 'cut'].includes(mode) || !down || e.button !== 0 || e.target.closest('.float')) return;
     if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;   // that was a drag (orbit), not a click
@@ -66,7 +66,8 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
   // drawings belong to the camera they were drawn from: hide them when the view moves, offer to go back
   const moved = () => { if (!shapes.length || hidden) return; hidden = true; if (mode === 'draw') setMode('draw'); draw(); render(); };
   for (const type of ['controlstart', 'control']) stage.controls.addEventListener(type, moved);   // a drag, and the wheel or two fingers
-  stage.onFlown = moved;   // Fit, Zoom to box, the view cube, a view
+  stage.onFlown = moved;   // Fit, Zoom to box, the view cube, a view; also Explode, Hide and a cut
+  stage.onApart = () => { if (sel.length) { sel = []; stage.clearSelection(); changed(); } if (ends.length) { unmeasure(); render(); } };
 
   function setMode(m) { drawing = null; if (mode === 'measure') unmeasure(); mode = mode === m ? null : m; const flat = mode === 'draw' || mode === 'box';   // flat: the drag is for the sheet, not for the camera
     cv.style.pointerEvents = flat ? 'auto' : 'none'; stage.enableControls(!flat); stage.nav.moving = mode === 'move';
@@ -79,9 +80,12 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
     if (!p.length) return toast('Select a part first: press S and click it', 3000);
     if (what === 'zoom') return stage.flyTo(sel.map(h => h._box));
     if (what === 'only' && p.length > 1) return toast('Isolate shows one part: select only one', 3000);
+    const big = sel.filter(h => h._merged && !h._ok);   // the outline shows less than what would go: show it first
+    if (big.length) { sel.forEach((h, i) => { if (h._merged) { h._ok = true; stage.mark({ ...h, _box: stage.boxOf(h._part) }, i > 0); } else stage.mark(h, i > 0); });
+      return toast(`This is merged with ${big[0]._part.pieces - 1} other pieces in the model. Press ${what === 'hide' ? 'Hide' : 'Isolate'} again to take them all`, 5000); }
     stage.setShown(what, p.map(x => x.key)); if (what === 'hide') { sel = []; stage.clearSelection(); changed(); }
   }
-  function restore() { if (cam) stage.setCamera(cam); hidden = false; draw(); render(); }
+  function restore() { if (cam) { stage.setCamera(cam); if (stage.look.kept) stage.setPose(stage.look.kept); } hidden = false; draw(); render(); }
   function clear() { sel = []; shapes = []; cam = null; hidden = false; stage.clearSelection(); draw(); changed(true); }
 
   // ---------- what Claude Code gets ----------
@@ -93,7 +97,7 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
     // circle centre and a grid inside it, points along a pen stroke
     const r = stageEl.getBoundingClientRect(), at = ([x, y]) => stage.pick(r.left + x, r.top + y);
     const strip = h => h && { src: h.src, layer: h.layer, item: h.item, point: h.point, color: h.color, size: h.box.size, instance: h.instance };
-    const userCam = stage.getCamera(); if (cam && hidden) stage.setCamera(cam);   // pick from the camera the marks were drawn with
+    const userCam = stage.getCamera(), pose = stage.look.pose; if (cam && hidden) { stage.setCamera(cam); if (stage.look.kept) stage.setPose(stage.look.kept, true); }   // pick from the camera, and with the parts, the marks were drawn with
     const marks = shapes.map(s => {
       let hits = [], span = null;
       if (s.type === 'arrow') { const ends = s.pts.map(at); hits = [ends[1]]; if (ends.every(Boolean)) span = ends.map(h => h.point); }
@@ -106,7 +110,7 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
     const doc = { path: getPath(), at: new Date().toISOString(), camera: cam || stage.getCamera(), selected: sel.map(strip), marks };
     const wasHidden = hidden; hidden = false; draw();
     const img = stage.snapshot({ overlay: cv });
-    if (wasHidden) { hidden = true; draw(); stage.setCamera(userCam); }   // and give the user their view back
+    if (wasHidden) { hidden = true; draw(); stage.setPose(pose, true); stage.setCamera(userCam); }   // and give the user their view back
     await fetch('/api/annotation', { method: 'POST', body: JSON.stringify(doc, null, 2) });
     img.toBlob(b => fetch('/api/annotation.png', { method: 'POST', body: b }), 'image/png');
   }
@@ -147,7 +151,6 @@ export function createMarkup({ stage, stageEl, bar, menu, getPath, onNapkin, onC
   return {
     key(e) { if (e.key === 's' || e.key === 'v') setMode('select'); if (e.key === 'm') setMode('measure'); if (e.key === 'd') setMode('draw'); const w = { h: 'hide', i: 'only', z: 'zoom' }[e.key]; if (w) { parts(w); render(); } if (e.key === 'Escape') { if (mode) setMode(mode); else clear(); } },
     unmeasure() { if (ends.length) { unmeasure(); render(); } },   // the model was rebuilt: the points may be somewhere else now
-    deselect() { if (sel.length) { sel = []; stage.clearSelection(); changed(); } },
     moveCut() { if (mode !== 'cut') setMode('cut'); },
     clear, consumed() { sent = true; render(); },
   };

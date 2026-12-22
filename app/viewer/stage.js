@@ -228,6 +228,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
     // control callbacks run before the swap: if one throws, the last good model stays on screen
     try { for (const c of next.controls) await c.fn?.(c.value); } catch (e) { dispose(next.root); throw e; }
     if (old && !keepCamera) { look.setCut(null); look.setApart(0); look.showAll(); }   // another model: the cut was made for the old one
+    if (old && keepCamera) look.renew(next);
     if (old) { look.strip(); scene.remove(old.root); dispose(old.root); }
     clearSelection();
     if (!next.langs.has(lang)) lang = next.langs.has('en') || !next.langs.size ? 'en' : [...next.langs][0];
@@ -239,7 +240,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   }
   function goView(key, instant, { cameraOnly = false, quiet = cameraOnly } = {}) {   // quiet: the camera comes back after a picture   // cameraOnly: pictures move the camera, never the model's state
     const v = model?.views.find(v => v.key === key) || defaultView(model.box);
-    if (!cameraOnly) { if (v.go) { look.strip(); try { v.go(); } finally { look.dress(); } } hooks.changed?.(); }
+    if (!cameraOnly) { if (v.go) { look.strip(); try { v.go(); } finally { look.renew(); look.dress(); } } hooks.changed?.(); }
     fly(v.pos, v.target, instant, quiet);
   }
   function fly(pos, target, instant, quiet) {
@@ -267,12 +268,12 @@ export function createStage(el, { base = '/ws/' } = {}) {
   function getCamera() { const r = n => Math.round(n * 1000) / 1000;
     return { pos: ctl.getPosition(new THREE.Vector3()).toArray().map(r), target: ctl.getTarget(new THREE.Vector3()).toArray().map(r) }; }
   function setCamera(c) { ctl.setFocalOffset(0, 0, 0, false); ctl.setLookAt(...c.pos, ...c.target, false); ctl.update(0); dirty = true; }
-  function setLayer(key, on, mdl = model) { const L = mdl?.layers.get(key); if (!L) return; L.visible = on; L.groups.forEach(g => g.visible = on); dirty = true; }
+  function setLayer(key, on, mdl = model) { const L = mdl?.layers.get(key); if (!L) return; const set = () => { L.visible = on; L.groups.forEach(g => g.visible = on); }; if (mdl === model) look.around(set); else set(); dirty = true; }
   function setLabels(on) { labelsOn = on; dirty = true; }
   async function setControl(key, value) {
     const c = model?.controls.find(c => c.key === key); if (!c) return;
     c.value = c.type === 'slider' ? (c.range ? String(value).split(',').map(Number).sort((a, b) => a - b) : +value) : c.type === 'toggle' ? !!value : value;
-    look.strip(); try { await c.fn?.(c.value); } finally { look.dress(); }   // the model changes its own materials, not ours
+    look.renew(); look.strip(); try { await c.fn?.(c.value); } finally { look.renew(); look.dress(); }   // the model changes its own materials and parts, not ours
     dirty = true; hooks.changed?.();
   }
   function setLang(l) { lang = l; model?.root.traverse(o => { if (o.userData.isLabel) o.element.textContent = tr(o.userData.text); }); dirty = true; hooks.changed?.(); }
@@ -359,9 +360,12 @@ export function createStage(el, { base = '/ws/' } = {}) {
     const v = [(b.x - a.x) / 2 * el.clientWidth / u, -(b.y - a.y) / 2 * el.clientHeight / u], metre = el.clientHeight / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) / cam.position.distanceTo(grip.position);
     return Math.hypot(...v) < metre * 0.15 ? [0, -metre] : v; }   // looking along the axis: up on the screen is further
   function turnGrip() { if (!grip || !look.cut) return; const [x, y] = along(look.cut); grip.element.firstChild.style.transform = `rotate(${Math.atan2(y, x) + Math.PI / 2}rad)`; }
-  function setCut(c) { look.setCut(c); showGrip(); dirty = true; hooks.changed?.(); }
-  function setApart(a) { look.setApart(a); showGrip(); showMeasure(); clearSelection(); hooks.flown?.(); hooks.changed?.(); }
-  function setShown(what, keys) { if (what === 'hide') look.hide(keys); else if (what === 'only') look.isolate(keys[0]); else look.showAll(); dirty = true; hooks.changed?.(); }
+  function setCut(c) { hooks.flown?.(); look.setCut(c); showGrip(); dirty = true; hooks.changed?.(); }
+  function setApart(a) { hooks.flown?.(); hooks.apart?.(); look.setApart(a); showGrip(); dirty = true; hooks.changed?.(); }   // marks and measured points are where the parts were
+  // show the model as it was when the user drew on it. quiet: only for a picture, it goes back at once
+  function setPose(p, quiet) { if (!quiet && p.apart !== look.apart) hooks.apart?.(); look.setPose(p); dirty = true; if (!quiet) { showGrip(); hooks.changed?.(); } }
+  function setShown(what, keys) { hooks.flown?.(); if (what === 'hide') look.hide(keys); else if (what === 'only') look.isolate(keys[0]); else look.showAll(); dirty = true; hooks.changed?.(); }
+  const boxOf = p => p.box.clone().translate(look.pulled(p));
   // fill the view with some parts, seen from where the camera is now
   function flyTo(boxes) { const b = new THREE.Box3(); boxes.forEach(x => b.union(x)); if (b.isEmpty()) return; const v = defaultView(b), t = new THREE.Vector3(...v.target), far = Math.max(t.distanceTo(new THREE.Vector3(...v.pos)), ctl.minDistance);
     fly(t.clone().addScaledVector(ctl.getPosition(new THREE.Vector3()).sub(ctl.getTarget(new THREE.Vector3())).normalize(), far).toArray(), v.target); }
@@ -393,7 +397,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
     const bs = box.getSize(new THREE.Vector3());
     // an exploded part is told and measured where it belongs; _box is where it is on the screen
     const part = look.partOf(o), off = look.pulled(part); h.point.sub(off); const real = box.clone().translate(off.clone().negate());
-    return { _part: part, src, layer: layerKey, item, path: chain.join(' / '), instance: o.isInstancedMesh ? h.instanceId : undefined,
+    return { _part: part, _merged: part?.merged && !item, src, layer: layerKey, item, path: chain.join(' / '), instance: o.isInstancedMesh ? h.instanceId : undefined,
       point: h.point.toArray().map(r), normal: n?.toArray().map(r), color: mt?.color ? '#' + mt.color.getHexString() : null,
       box: { min: real.min.toArray().map(r), max: real.max.toArray().map(r), size: bs.toArray().map(r) }, _box: box };
   }
@@ -473,15 +477,16 @@ export function createStage(el, { base = '/ws/' } = {}) {
   function tick(now) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     if (ctl.update(dt)) dirty = true;
-    if (model?.frames.length) { model.frames = model.frames.filter(f => { try { f(dt, now / 1000); return true; } catch (e) { hooks.frameError?.(e); return false; } }); dirty = true; }
+    if (model?.frames.length && !look.apart) {   // an exploded model stands still: a turning part would carry its offset round
+      model.frames = model.frames.filter(f => { try { f(dt, now / 1000); return true; } catch (e) { hooks.frameError?.(e); return false; } }); dirty = true; }
     if (dirty) { dirty = false; render(); }
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
 
-  return { load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, look, setApart, setShown, flyTo, setCut, setSee(on) { look.setSee(on); dirty = true; }, setEdges(on) { look.setEdges(on); dirty = true; }, setGrid(on) { gridOn = on; if (grid) grid.visible = on; dirty = true; }, get gridOn() { return gridOn; }, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
+  return { load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, look, setApart, setPose, boxOf, setShown, flyTo, setCut, setSee(on) { look.setSee(on); dirty = true; }, setEdges(on) { look.setEdges(on); dirty = true; }, setGrid(on) { gridOn = on; if (grid) grid.visible = on; dirty = true; }, get gridOn() { return gridOn; }, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
     get model() { return model; }, get labelsOn() { return labelsOn; }, get lang() { return lang; },
-    set onChanged(f) { hooks.changed = f; }, set onFlown(f) { hooks.flown = f; }, set onFrameError(f) { hooks.frameError = f; },
+    set onChanged(f) { hooks.changed = f; }, set onFlown(f) { hooks.flown = f; }, set onApart(f) { hooks.apart = f; }, set onFrameError(f) { hooks.frameError = f; },
     enableControls(on) { ctl.enabled = on; }, THREE, scene, camera: cam, controls: ctl, renderer: R };
 }
 

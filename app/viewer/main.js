@@ -200,7 +200,7 @@ addEventListener('keydown', e => { if (e.target.closest('input') || e.metaKey ||
 
 // ---------- select and draw: point Claude Code at things ----------
 const napkin = createNapkin({ stageEl: $('#stage'), getPath: () => current, toast });
-const viewbar = createViewbar({ stage, bar: $('#viewbar'), panel: $('#viewpanel'), cube: $('#cube'), settings: $('#settings'), hint: $('#keys'), getPath: () => current, esc, toast, moveCut: () => markup.moveCut(), deselect: () => markup.deselect(),
+const viewbar = createViewbar({ stage, bar: $('#viewbar'), panel: $('#viewpanel'), cube: $('#cube'), settings: $('#settings'), hint: $('#keys'), getPath: () => current, esc, toast, moveCut: () => markup.moveCut(),
   onView: key => { stage.goView(key || null); showView(key); } });
 const markup = createMarkup({ stage, stageEl: $('#stage'), bar: $('#markbar'), menu: $('#menu'), onSettings: () => viewbar.showSettings(), onCut: p => viewbar.cutAt(p), toast, getPath: () => current, onNapkin: () => napkin.toggle(), onClaude: goToClaude });
 // Bring the terminal of the Claude session in this workspace to the front; none running: start one, or show how to install it

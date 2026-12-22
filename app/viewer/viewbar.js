@@ -5,7 +5,7 @@ import { PRESETS } from './navigation.js';
 
 const SIDES = { Front: [0, 0, 1], Back: [0, 0, -1], Left: [-1, 0, 0], Right: [1, 0, 0], Top: [0, 1, 0] };
 
-export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath, esc, onView, moveCut, deselect, toast }) {
+export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath, esc, onView, moveCut, toast }) {
   let views = [], saved = [], dir = null, active = null, open = null, naming = false, asked = 0;
 
   // ---------- the cube: turns with the camera, a click on a side looks from there ----------
@@ -75,7 +75,7 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
   function toggle(p) {
     if (!stage.model) return; naming = false;
     if (p === 'section' && open !== p && !stage.look.cut) stage.setCut({});   // before the panel opens: it shows the cut
-    if (p === 'explode' && open !== p && !stage.look.apart) { deselect(); stage.setApart(0.5); }
+    if (p === 'explode' && open !== p && !stage.look.apart) { if (stage.look.single) toast('This model is one part: there is nothing to pull apart', 3500); stage.setApart(0.5); }
     open = open === p ? null : p; draw();
   }
   function reset() { stage.setCut(null); stage.setApart(0); stage.setShown('all'); stage.setSee(false); stage.setEdges(false); stage.setGrid(true); draw(); }

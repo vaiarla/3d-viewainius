@@ -11,13 +11,25 @@ export function findParts(THREE, root) {
   })(root, '');
   let parts = [...whole.values()];
   // the model is nothing but one imported file: take that apart instead
-  if (parts.length === 1 && !singles.length) { const one = parts[0], meshes = []; one.objects[0].traverse(o => { if (o.isMesh && !hasMeshAbove(o, one.objects[0])) meshes.push(o); });
+  if (parts.length === 1 && !singles.length && parts[0].objects[0].userData.file) { const one = parts[0], meshes = []; one.objects[0].traverse(o => { if (o.isMesh && !hasMeshAbove(o, one.objects[0])) meshes.push(o); });
     if (meshes.length > 1) parts = meshes.map(o => ({ objects: [o], key: o.name || one.key })); }
   const bySrc = new Map(); for (const s of singles) { if (!bySrc.has(s.src)) bySrc.set(s.src, []); bySrc.get(s.src).push(s.o); }
   for (const [src, list] of bySrc) for (const objects of touching(list, box)) parts.push({ objects, key: src });
   const seen = new Map();
-  for (const p of parts) { p.box = new THREE.Box3(); p.objects.forEach(o => p.box.union(box(o))); const n = seen.get(p.key) || 0; seen.set(p.key, n + 1); p.key += '#' + n; }   // the key finds the part again after a rebuild
+  for (const p of parts) { p.box = new THREE.Box3(); p.objects.forEach(o => p.box.union(box(o))); const n = seen.get(p.key) || 0; seen.set(p.key, n + 1); p.key += '#' + n;
+    p.pieces = p.objects.reduce((n, o) => n + (whole.has(o) ? 1 : o.userData.srcRanges?.length || (o.isInstancedMesh ? o.count : 1)), 0); p.merged = p.pieces > p.objects.length; }   // merged: drawn as one mesh (kit.bake, instances), so a click finds a smaller piece than Hide can take away   // the key finds the part again after a rebuild
   return parts.filter(p => !p.box.isEmpty());
+}
+// the same parts in a model that was built again: their keys hold line numbers, and an edit moves the lines. Found by the
+// object itself, else by place and size, else by order when nothing was added or removed. What cannot be found is left out.
+export function matchParts(old, next, keys) {
+  const family = p => p.key.replace(/(:\d+)*#\d+$/, ''), out = new Set();
+  const close = (a, b) => { const e = a.min.distanceTo(a.max) * 1e-4 + 1e-6; return a.min.distanceTo(b.min) < e && a.max.distanceTo(b.max) < e; };
+  for (const key of keys) { const o = old.find(p => p.key === key); if (!o) continue;
+    const kin = next.filter(p => family(p) === family(o)), were = old.filter(p => family(p) === family(o));
+    const p = next.find(p => p.objects[0] === o.objects[0]) || kin.find(p => !out.has(p.key) && p.objects.length === o.objects.length && close(p.box, o.box)) || (kin.length === were.length ? kin[were.indexOf(o)] : null);
+    if (p) out.add(p.key); }
+  return out;
 }
 function hasMeshAbove(o, top) { for (let p = o.parent; p && p !== top; p = p.parent) if (p.isMesh) return true; return false; }
 

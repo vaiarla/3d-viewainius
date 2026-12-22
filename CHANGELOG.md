@@ -4,7 +4,7 @@ What changed for someone using the app, newest first. One entry per version, at 
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
 ## 0.2.19 — 2026-12-22
-- New **Explode** (Shift + E): pull the parts of a model apart. A chair, a library item or an imported file stays in one piece.
+- New **Explode** (Shift + E): pull the parts of a model apart. A chair, a library item or an imported file stays in one piece. An animation waits while the parts are apart.
 - A selected part has **Hide** (H), **Isolate** (I, shows only this part; I again shows all) and **Zoom to** (Z).
 - Changed key: I isolates now. Click Info to open it.
 
