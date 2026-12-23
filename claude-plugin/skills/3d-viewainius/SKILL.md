@@ -31,6 +31,8 @@ If the app misbehaves or lacks a feature, tell the user and do not patch it; an 
 2. `status`: if it reports an error, fix it (it gives file:line) before anything else. A failed build leaves the last good model on screen, so a picture alone does not prove the change worked.
 3. `screenshot` (optionally a named view) and look at it. `window` shows the whole app, panels included.
 
+`export_glb` saves the open model as a GLB file, for Blender or when the user wants to take the model into another program.
+
 If the tools are missing or say that the app does not answer, the app is not running: ask the user to open 3D Viewainius, then run `/mcp` to reconnect.
 
 ## What the user points at
@@ -128,7 +130,7 @@ Section cuts, exploded views, see-through, edges, hiding and isolating parts, me
 Many users do not know that you can also calculate: airflow, daylight, load, pressure loss, a cutting plan. Free programs do it on their computer, and the app shows the result.
 
 - **The last step of every new model or big change:** ask yourself what a person would want to know before they build or buy this. If a calculation answers it, end your reply with **one** offer in **one** sentence, also when the user asked for a short answer:
-  a room with a window → "I can also check how much daylight the desk gets. Do you want that?"; a long shelf → how far it sags; a heater or server rack → where the warm air goes; boards → a cutting plan.
+  a room with a window → "I can also check how much daylight the desk gets. Do you want that?"; a long shelf → how far it sags; a heater or server rack → where the warm air goes; boards → a cutting plan; a finished room, house or product → a realistic picture.
 - No offer in the middle of the work, for a toy, a decoration or a quick sketch, or in a project where the user said no to one before.
 - Before you offer or run one, read [tools.md](tools.md) beside this file: which tool fits, its licence limits, how to install, check and show it. Always tell the user the limits; install only after a yes.
 

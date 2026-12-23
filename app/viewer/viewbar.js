@@ -57,12 +57,13 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
   }
   // ---------- section: the position counts from the model's left, bottom or back edge ----------
   const unit = () => { const [a, b] = stage.look.range(stage.look.cut.axis); return b - a >= 1 ? ['m', 1, 3] : ['mm', 1000, 1]; };
+  const box = (a, n, on) => `<button class="cbx" data-a="${a}" aria-pressed="${on}"><i></i>${n}</button>`;
   function drawSection() {
     const c = stage.look.cut;
     panel.innerHTML = `<div class="r"><span>Position</span><span><input class="num" type="number" step="any"> <small></small></span></div>
       <div class="track"><input type="range" min="0" max="1000"></div>
       <div class="chips axes">${[['x', 'X side'], ['y', 'Y height'], ['z', 'Z depth']].map(([k, n]) => `<button class="chip" data-axis="${k}" aria-pressed="${c.axis === k}">${n}</button>`).join('')}</div>
-      <div class="chips"><button class="chip" data-a="movecut" title="Click a point on the model: the cut goes there">Move cut</button><button class="chip" data-a="flip" title="Show the other half">Flip</button><button class="chip" data-a="nocut">Remove cut</button></div>`;
+      <div class="chips"><button class="chip" data-a="movecut" title="Click a point on the model: the cut goes there">Move cut</button><button class="chip" data-a="flip" title="Show the other half">Flip</button><button class="chip" data-a="nocut">Remove cut</button></div>${box('ghost', 'Show the cut-off part', stage.look.ghost)}`;
     const [num, bar] = panel.querySelectorAll('input'), go = v => { const [a] = stage.look.range(stage.look.cut.axis); stage.setCut({ at: a + v }); };
     num.onchange = () => { if (num.value !== '' && Number.isFinite(+num.value)) go(+num.value / unit()[1]); num.blur(); sync(); }; num.onkeydown = e => { if (e.key === 'Enter') num.blur(); if (e.key === 'Escape') { num.value = ''; num.blur(); } e.stopPropagation(); };
     bar.oninput = () => { const [a, b] = stage.look.range(stage.look.cut.axis); go((b - a) * bar.value / 1000); };
@@ -74,7 +75,6 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     bar.oninput = () => { stage.setApart(bar.value / 100); show(); }; show();
   }
   function drawDisplay() {
-    const box = (a, n, on) => `<button class="cbx" data-a="${a}" aria-pressed="${on}"><i></i>${n}</button>`;
     panel.innerHTML = `<div class="chips"><button class="chip" data-a="solid" aria-pressed="${!stage.look.see}">Solid</button><button class="chip" data-a="see" aria-pressed="${stage.look.see}">Transparent</button></div>${box('edges', 'Show edges', stage.look.edges)}${box('grid', 'Floor grid', stage.gridOn)}${stage.model?.moves.length ? box('moving', 'Moving parts', stage.handles.symbols) : ''}`;
   }
   // the cut moved (slider, arrow, a reload): the numbers follow, the panel is not rebuilt, so a drag on the slider goes on
@@ -107,6 +107,7 @@ export function createViewbar({ stage, bar, panel, cube, settings, hint, getPath
     if (d.axis) stage.setCut({ axis: d.axis });
     if (d.a === 'flip') stage.setCut({ flip: !stage.look.cut.flip });
     if (d.a === 'movecut') moveCut();
+    if (d.a === 'ghost') { stage.setGhost(!stage.look.ghost); b.setAttribute('aria-pressed', stage.look.ghost); }
     if (d.a === 'nocut') { stage.setCut(null); open = null; draw(); }
     if (d.a === 'solid' || d.a === 'see') { stage.setSee(d.a === 'see'); draw(); }
     if (d.a === 'edges') { stage.setEdges(!stage.look.edges); draw(); } if (d.a === 'grid') { stage.setGrid(!stage.gridOn); draw(); } if (d.a === 'moving') { stage.handles.symbols = !stage.handles.symbols; draw(); }

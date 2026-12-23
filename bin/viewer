@@ -9,6 +9,7 @@
 #   bin/viewer layer <key> on|off                   show or hide a layer
 #   bin/viewer context [--consume]                  what the owner selected / drew in the viewer (consume: only once)
 #   bin/viewer window                               picture of the whole app window -> workspace/.viewer/window.png
+#   bin/viewer export                               the open model as a GLB file -> workspace/.viewer/model.glb
 #   bin/viewer list                                 library items and projects
 #   bin/viewer import-step <file.stp> <item-id>     convert a STEP file into a new library item
 #   bin/viewer skp-report <file.skp> [report.json]  SketchUp pre-flight: counts and sizes, read only (opens SketchUp, then quits it)
@@ -26,6 +27,7 @@ case "$1" in
   layer)  curl -s "$B/api/cmd?type=layer&key=$2&value=$([ "$3" = off ] && echo false || echo true)" ;;
   context) curl -s -m 2 "$B/api/context$([ "$2" = --consume ] && echo '?consume=1')" 2>/dev/null; exit 0 ;;
   window) curl -s "$B/api/window" ;;
+  export) curl -s "$B/api/export" ;;
   shot)   curl -s "$B/api/screenshot${2:+?view=$2}" ;;
   list)   curl -s "$B/api/list" | node -e 'const l=JSON.parse(require("fs").readFileSync(0));for(const k of ["items","projects"]){console.log(k+":");l[k].forEach(x=>console.log("  "+x.path+"  "+x.name))}' ;;
   import-step) node "$ROOT/app/importers/step.mjs" "$2" "$3" "${@:4}" ;;
@@ -33,6 +35,6 @@ case "$1" in
           [ -f "$2" ] || { echo "no such file: $2"; exit 1; }
           OUT="${3:-$(mktemp -d)/sketchup-report.json}"
           node -e 'import(process.argv[1]).then(m => m.skpReport(process.argv[2], process.argv[3], s => console.log(s))).then(() => console.log("report: " + process.argv[3]), e => { console.error(e.message); process.exit(1); })' "$ROOT/app/imports.mjs" "$2" "$OUT" ;;
-  *) sed -n '2,14p' "$0" ;;
+  *) sed -n '2,15p' "$0" ;;
 esac
 echo

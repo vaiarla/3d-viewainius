@@ -33,6 +33,7 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
   const basic = o => new THREE.MeshBasicMaterial({ fog: false, ...o });
   const count = (side, op) => basic({ side, colorWrite: false, depthWrite: false, depthTest: false, clippingPlanes: [plane], stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op });
   const back = count(THREE.BackSide, THREE.IncrementWrapStencilOp), front = count(THREE.FrontSide, THREE.DecrementWrapStencilOp);
+  let ghostOn = localStorage.getItem('cutghost') !== '0';   // the user's choice, kept for every model
   const ghost = basic({ color: '#5b6f94', transparent: true, opacity: 0.07, depthWrite: false, clippingPlanes: [other] });
   // the fill: diagonal lines, as on a drawing
   const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'); g.fillStyle = '#d9b48a'; g.fillRect(0, 0, 64, 64); g.strokeStyle = '#a8794a'; g.lineWidth = 5;
@@ -154,7 +155,7 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
     try {
       cam.layers.set(CAP); for (const x of [back, front]) { scene.overrideMaterial = x; R.render(scene, cam); }
       scene.overrideMaterial = null; cam.layers.set(0); R.render(capScene, cam);
-      cam.layers.set(GHOST); scene.overrideMaterial = ghost; R.render(scene, cam);
+      if (ghostOn) { cam.layers.set(GHOST); scene.overrideMaterial = ghost; R.render(scene, cam); }
     } finally { scene.overrideMaterial = null; cam.layers.mask = was.mask; scene.background = was.bg; R.autoClear = was.auto; R.shadowMap.autoUpdate = was.shadow; }
   }
   // the filled face under a ray: { point, object, … } like a raycast hit, or null. The ray enters a body where it crosses the
@@ -198,6 +199,6 @@ export function createLook({ THREE, R, scene, cam, ground, getModel }) {
     setApart(a) { if (!apart && a) renew(); apart = Math.min(1, Math.max(0, a)); if (cut) this.setCut({}); dress(); },
     pulled(p) { return p && apart ? pull(p) : new THREE.Vector3(); },
     hide(keys) { keys.forEach(k => hidden.add(k)); dress(); }, isolate(key) { only = key; dress(); }, showAll() { hidden = new Set(); only = null; dress(); },
-    setSee(on) { see = on; dress(); }, setEdges(on) { edges = on; dress(); },
+    get ghost() { return ghostOn; }, setGhost(on) { ghostOn = on; localStorage.setItem('cutghost', on ? '1' : '0'); }, setSee(on) { see = on; dress(); }, setEdges(on) { edges = on; dress(); },
   };
 }

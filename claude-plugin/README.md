@@ -24,7 +24,7 @@ If you already connected Claude with the app's own **Claude** button, you have t
 ## What is in the plugin
 
 - **A skill** with the rules for model files, and a list of free engineering programs (airflow, daylight, load and others) that Claude may suggest. None is included, and Claude is told to name the licence limits and to install one only after your yes.
-- **Tools** to open a model, read its build result, take a picture of it, change the view, controls and layers, read what you pointed at, and import a CAD file.
+- **Tools** to open a model, read its build result, take a picture of it, change the view, controls and layers, read what you pointed at, import a CAD file, and save the model as a GLB file.
 - **Hooks** that pass what you selected, drew or dropped to Claude with your next message, and show in the app whether Claude is working, waiting for you or finished.
 
 ## What it runs, sends and keeps

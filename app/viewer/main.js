@@ -5,6 +5,8 @@ import { createMarkup } from './markup.js';
 import { createNapkin } from './napkin.js';
 import { createCards } from './cards.js';
 import { createViewbar } from './viewbar.js';
+import { modelGLB } from './export.js';
+import { THREE } from './three.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -441,6 +443,15 @@ function connect() {
       if (!current) return;
       const deps = [current, ...(stage.model?.items || []).map(id => `library/items/${id}`)];
       if (m.paths.some(p => deps.some(d => p.startsWith(d + '/')) && !/\.(png|md|txt)$/.test(p))) open(current, { keepCamera: true });
+    }
+    if (m.type === 'export') {   // Claude asks for the open model as a file
+      const say = (q, b) => fetch(`/api/export-done?id=${m.id}&${new URLSearchParams(q)}`, { method: 'POST', body: b });
+      if (!stage.model) { say({ error: 'no model is open' }); return; }
+      if (loading || current !== lastGood || $('#err').classList.contains('on')) { say({ error: `${current} is still building or has an error: check status, then try again` }); return; }   // else the file would hold another model or an old version
+      const cut = stage.look.cut || stage.model.clipping ? ['the section cut: the file holds the whole parts'] : [];
+      const see = stage.look.see; if (see) stage.setSee(false);   // the see-through look is only for the screen
+      const made = modelGLB(THREE, stage.model.root); if (see) stage.setSee(true);
+      made.then(r => say({ path: current, meshes: r.meshes, left: [...cut, ...r.left].join(', ') }, r.blob)).catch(e => say({ error: e.message }));
     }
     if (m.type === 'snap') {
       if (!stage.model) return;

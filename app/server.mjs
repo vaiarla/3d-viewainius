@@ -151,10 +151,10 @@ setInterval(async () => {   // sessions that were closed without saying so (BUG-
   for (const id of old.slice(0, Math.max(0, old.length - live))) claudeBySession.delete(id);
   tellClaude();
 }, 20000).unref();
-const VIEWER_ANSWER_MS = 10000;
+const VIEWER_ANSWER_MS = 10000, EXPORT_MS = 90000;   // a large house takes a while to write
 // ask the open viewer for a picture and wait for the file it posts back (null if it does not answer)
-async function askViewer(msg) {
-  const id = randomUUID(), done = new Promise(ok => { pendingShots.set(id, ok); setTimeout(() => ok(null), VIEWER_ANSWER_MS); });
+async function askViewer(msg, ms = VIEWER_ANSWER_MS) {
+  const id = randomUUID(), done = new Promise(ok => { pendingShots.set(id, ok); setTimeout(() => ok(null), ms); });
   send({ ...msg, id }); const file = await done; pendingShots.delete(id); return file;
 }
 function setOpen(p) { current = p; fs.writeFileSync(path.join(OUT, 'state.json'), JSON.stringify({ open: p }, null, 2)); send({ type: 'open', path: p }); }
@@ -329,6 +329,18 @@ http.createServer(async (req, res) => {
       if (!clients.size) return json(res, 503, { error: 'no viewer is open' });
       const file = await askViewer({ type: 'snap', view: u.searchParams.get('view') || null, width: u.searchParams.get('width') || null });
       return file ? json(res, 200, { file, status: readJSON(path.join(OUT, 'status.json')) }) : json(res, 504, { error: 'viewer did not answer' });
+    }
+    if (p === '/api/export') {   // the open model as a GLB file for other programs; the viewer makes it
+      if (!clients.size) return json(res, 503, { error: 'no viewer is open' });
+      const r = await askViewer({ type: 'export' }, EXPORT_MS);
+      return r ? json(res, r.error ? 422 : 200, r) : json(res, 504, { error: 'viewer did not answer' });
+    }
+    if (p === '/api/export-done' && req.method === 'POST') {
+      const q = Object.fromEntries(u.searchParams), buf = await body(req), file = path.join(OUT, 'model.glb'), wait = pendingShots.get(q.id);
+      if (!wait) return json(res, 410, { error: 'nobody waits for this file' });
+      if (q.error && (wait.failed = (wait.failed || 0) + 1) < clients.size) return json(res, 200, { ok: true });   // another window may hold the model
+      if (!q.error) fs.writeFileSync(file, buf);
+      wait(q.error ? { error: q.error } : { file, path: q.path, size_mb: Math.round(buf.length / 1e4) / 100, meshes: +q.meshes, ...(q.left && { left_out: q.left }) }); return json(res, 200, { ok: true });
     }
     if (p === '/api/rename') {   // display name only; the folder (the id other models use) stays
       const abs = inside(WS, u.searchParams.get('path') || ''), name = (u.searchParams.get('name') || '').trim();
