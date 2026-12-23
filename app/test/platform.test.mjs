@@ -84,9 +84,10 @@ test('a workspace folder that disappears does not end the server, and it is foll
   try {
     for (let i = 0; i < 80; i++) { try { await info(); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
     assert.ok((await info()).items.length);
-    fs.rmSync(ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); await new Promise(r => setTimeout(r, 1000));
+    fs.rmSync(ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); await new Promise(r => setTimeout(r, 3500));   // the server looks every 3 s
     assert.equal((await info()).items.length, 0); assert.equal(srv.exitCode, null);
     fs.mkdirSync(ws, { recursive: true });
-    if (onWindows) { for (let i = 0; i < 80 && !(await info()).items.length; i++) await new Promise(r => setTimeout(r, 100)); assert.ok((await info()).items.length); }
+    for (let i = 0; i < 80 && !(await info()).items.length; i++) await new Promise(r => setTimeout(r, 100));
+    assert.ok((await info()).items.length, 'the starter library is there again: the folder is in use');
   } finally { const gone = new Promise(r => srv.on('exit', r)); srv.kill(); await gone; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 });

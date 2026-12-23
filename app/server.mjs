@@ -182,14 +182,15 @@ function useWorkspace(ws) {
     changed.add(f.split(path.sep).join('/'));
     clearTimeout(timer); timer = setTimeout(() => { send({ type: 'change', paths: [...changed] }); changed = new Set(); }, 120);
   });
-  // Windows reports a deleted folder or an unplugged disk as an error, which would end the server: wait until the folder is back
-  wsWatch.on('error', e => { console.error(`workspace ${ws}: ${e.message}`); if (WS === ws) lostWorkspace(ws); });
+  wsWatch.on('error', e => console.error(`workspace ${ws}: ${e.message}`));   // without this, an error of the watcher would end the server
   send({ type: 'workspace', path: WS });
 }
-function lostWorkspace(ws) {
-  wsWatch?.close();
-  const t = setInterval(() => { if (WS !== ws) return clearInterval(t); if (!fs.existsSync(ws)) return; clearInterval(t); try { useWorkspace(ws); } catch (e) { console.error(e.message); lostWorkspace(ws); } }, 3000); t.unref();
-}
+// a deleted folder or an unplugged disk ends the watching without a word: when the folder is back, start again
+let wsGone = false;
+setInterval(() => {
+  if (!fs.existsSync(WS)) { wsGone = true; return; }
+  if (wsGone) { wsGone = false; try { useWorkspace(WS); } catch (e) { wsGone = true; console.error(e.message); } }
+}, 3000).unref();
 try { useWorkspace(workspace()); }   // an unplugged disk or unreadable folder must not stop the app: fall back, the setup panel can fix it
 catch (e) { console.error(`workspace ${workspace()} unusable (${e.message}); using ${DEFAULT_WS}`); useWorkspace(DEFAULT_WS); }
 
