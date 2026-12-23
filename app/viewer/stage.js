@@ -56,6 +56,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   const SRC_RE = new RegExp(base.replace(/\//g, '\\/') + '([^?\\s:)]+)(?:\\?[^:\\s)]*)?:(\\d+):\\d+');
   // the outermost model.js line on the stack is where the part is placed (inner ones are helpers like box() or pipe())
   const SRC_ALL = new RegExp(SRC_RE.source, 'g');
+  Error.stackTraceLimit = Math.max(Error.stackTraceLimit || 0, 100);   // Chrome's engine (the Windows app) keeps only 10 lines otherwise, and the outermost is the one needed
   const callerSrc = () => { const all = [...String(new Error().stack).matchAll(SRC_ALL)].map(m => `${m[1]}:${m[2]}`);
     if (!all.length) return null; const outer = all[all.length - 1], via = [...new Set(all.slice(0, -1))].filter(x => x !== outer).map(x => x.split(':').pop());
     return via.length ? `${outer} (via line ${via.join(', ')})` : outer; };

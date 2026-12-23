@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { APP } from './paths.mjs';
 import { imageSize } from 'image-size';
 import { modelCode, itemMeta, writeNew } from './importers/scaffold.mjs';
-import { findTool, sketchupApp, isRunning, launchApp, rasterize } from './platform.mjs';
+import { findTool, sketchupApp, isRunning, launchApp, rasterize, DWG_READER } from './platform.mjs';
 
 const has = fs.existsSync;
 
@@ -15,11 +15,11 @@ const has = fs.existsSync;
 const PLUGINS = [
   { id: 'libredwg', name: 'LibreDWG', reads: 'DWG drawings (AutoCAD). Converts them to DXF, which the app reads itself.',
     licence: 'GPL-3.0 (free, open source)', terms: 'https://www.gnu.org/licenses/gpl-3.0.html', home: 'https://www.gnu.org/software/libredwg/',
-    note: 'Reads AutoCAD 2018+ files mostly well; some newer drawing features are skipped. If a drawing fails to open: convert it to DXF with the free ODA File Converter (opendesign.com) and drop the DXF, or print it to PDF and drop the PDF. A PDF keeps the picture but not the scale or the layers.',
-    detect: () => findTool('dwg2dxf'), install: { kind: 'brew', formula: 'libredwg' } },
+    note: 'Reads AutoCAD 2018+ files mostly well; some newer drawing features are skipped. If a drawing fails to open: convert it to DXF with the free ODA File Converter (opendesign.com) and drop the DXF, or print it to PDF and drop the PDF. A PDF keeps the picture but not the scale or the layers.' + DWG_READER.note,
+    detect: () => findTool('dwg2dxf'), install: DWG_READER.install },
   { id: 'sketchup', name: 'SketchUp (desktop app)', reads: 'SKP models: the pre-flight report (faces, parts, hidden objects, sizes).',
     licence: 'Trimble licence (paid; 7-day trial)', terms: 'https://www.trimble.com/en/legal/offering-terms/terms', home: 'https://www.sketchup.com/en/download/all',
-    note: 'The app opens a copy of the file in SketchUp, reads it, and quits SketchUp. "Installed" means the app is on this Mac: whether its licence or trial is still active only shows when SketchUp opens. No SketchUp? Ask whoever made the model for a GLB or STEP export: the app reads both without any plugin.',
+    note: 'The app opens a copy of the file in SketchUp, reads it, and quits SketchUp. "Installed" means the app is on this computer: whether its licence or trial is still active only shows when SketchUp opens. No SketchUp? Ask whoever made the model for a GLB or STEP export: the app reads both without any plugin.',
     detect: sketchupApp, install: { kind: 'link', url: 'https://www.sketchup.com/en/download/all' } },
 ];
 export function pluginList() {
@@ -45,7 +45,7 @@ const PICTURE_ASSUMED_WIDTH_M = 10;  // a picture carries no scale: shown this w
 const ACCEPTS = Object.keys(KIND);
 const slug = s => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'import';
 const run = (cmd, args, opts = {}) => new Promise((ok, no) => {
-  const c = spawn(cmd, args, opts); let out = '', err = '';
+  const c = spawn(cmd, args, { windowsHide: true, ...opts }); let out = '', err = '';
   c.stdout.on('data', d => out += d); c.stderr.on('data', d => err += d);
   c.on('close', code => code === 0 ? ok(out) : no(new Error((err || out).trim().split('\n').slice(-3).join(' ') || `exit ${code}`)));
 });

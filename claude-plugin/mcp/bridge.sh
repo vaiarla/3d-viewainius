@@ -5,7 +5,9 @@
 # With the app closed, the first two questions (who are you, which tools) are answered from the two .json files beside
 # this script, so the tools are there when the app opens later; app/test/plugin.test.mjs keeps them equal to the app's.
 #   bridge.sh [port]
-port="${1:-7733}"; here="${0%/*}"
+port="${1:-7733}"; self="$0"
+[ "$OS" = Windows_NT ] && self=$(printf '%s' "$0" | tr '\\' /)   # Git Bash gets a path with backslashes
+here="${self%/*}"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/viewainius-bridge.XXXXXX") || exit 1
 # stopped by Claude Code: end the calls that still run (each notes its process id in a .call file), leave no files
 trap 'calls=$(cat "$tmp"/*.call 2>/dev/null); rm -rf "$tmp"; [ -n "$calls" ] && kill $calls 2>/dev/null; exit 0' TERM INT HUP

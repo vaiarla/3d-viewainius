@@ -69,7 +69,8 @@ test('a slow call does not hold up the others, and long answers do not mix', asy
     for (const m of out) assert.equal(m.result, String(m.id).repeat(5e5));
   } finally { s.close(); }
 });
-test('stopped in the middle of a slow call, the bridge ends the call and leaves no files', async () => {
+// Windows has no stop signal a script could catch: a program is ended at once. The app installs a copy of the plugin without this script there.
+test('stopped in the middle of a slow call, the bridge ends the call and leaves no files', { skip: process.platform === 'win32' && 'Windows has no stop signals' }, async () => {
   let asked, ended, c; const got = new Promise(r => asked = r), gone = new Promise(r => ended = r);
   const s = await app((req, res) => { res.on('close', ended); asked(); }), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-test-'));
   try {

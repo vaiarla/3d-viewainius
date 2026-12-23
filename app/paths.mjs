@@ -4,9 +4,9 @@
 // Workspace order: $VIEWAINIUS_WORKSPACE, then the saved choice, then <repo>/workspace when running from the
 // source folder (development), then ~/Documents/3D Viewainius.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SETTINGS_HOME, DOCUMENTS } from './platform.mjs';
 
 export const APP = path.dirname(fileURLToPath(import.meta.url));
 export const ASSETS = path.join(path.dirname(APP), 'assets');   // repo/assets, or Resources/assets in the .app
@@ -14,9 +14,9 @@ export const ASSETS = path.join(path.dirname(APP), 'assets');   // repo/assets, 
 // (not committed) gives this copy its own address and its own settings folder. Without it everything is the standard 7733.
 const SIDE_PORT = (() => { try { return Number(fs.readFileSync(path.join(path.dirname(APP), '.viewainius-dev'), 'utf8').trim()) || 0; } catch { return 0; } })();
 export const PORT = Number(process.env.VIEWER_PORT || SIDE_PORT || 7733);
-export const SUPPORT = path.join(os.homedir(), 'Library', 'Application Support', SIDE_PORT ? '3D Viewainius (dev)' : '3D Viewainius');
+export const SUPPORT = path.join(SETTINGS_HOME, SIDE_PORT ? '3D Viewainius (dev)' : '3D Viewainius');
 const CONFIG_FILE = path.join(SUPPORT, 'config.json');
-export const DEFAULT_WS = path.join(os.homedir(), 'Documents', '3D Viewainius');
+export const DEFAULT_WS = path.join(DOCUMENTS, '3D Viewainius');
 /** The app's version: the VERSION file next to app/ (the repo root, or Contents/Resources in the built app). */
 export const VERSION = (() => { try { return fs.readFileSync(path.join(path.dirname(APP), 'VERSION'), 'utf8').trim(); } catch { return 'dev'; } })();
 export const DONATE_URL = 'https://buymeacoffee.com/printainius';
@@ -54,7 +54,7 @@ Start Claude Code in this folder (or anywhere: the 3D Viewainius plugin finds th
 
 The 3D Viewainius app shows the models in this folder live. Use the 3d-viewainius skill and the viewainius tools
 (workspace, open, status, screenshot, marks, import). After every edit: status, then screenshot.
-Work only in this folder: never change the app itself (anything inside 3D Viewainius.app).
+Work only in this folder: never change the app itself (where 3D Viewainius is installed).
 `);
   return ws;
 }
