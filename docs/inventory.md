@@ -70,7 +70,8 @@ and why it does not fit before building another.
 | Need | Use |
 |---|---|
 | Drive or check the running viewer from a terminal | `bin/viewer` |
-| Pass Claude Code's tool calls to the app (stdio to `/mcp`) | `claude-plugin/mcp/bridge.sh`; its `.json` files are the answers while the app is closed (written by `UPDATE_PLUGIN=1 node --test test/plugin.test.mjs`) |
+| Install the Claude plugin, keep it at the app's version | `connect()` and `refresh()` in `app/claude-plugin.mjs` |
+| Pass Claude Code's tool calls to the app (stdio to `/mcp`) | `claude-plugin/mcp/bridge.sh`, on Windows `windows/plugin/bridge.ps1`; its `.json` files are the answers while the app is closed (written by `UPDATE_PLUGIN=1 node --test test/plugin.test.mjs`) |
 | Run every check | `bin/ci` |
 | Make a fresh clone ready (git hooks, packages) | `bin/setup-dev`; `bin/session-start` does the hooks part by itself when Claude starts |
 | Put a new release's version on the website (pull request) | `bin/update-website` |

@@ -1,5 +1,5 @@
 // Builds the Windows app and its installer into dist/ (the Mac has mac/release.sh). Run in windows/ after `npm ci` here and in app/:
-//   node build.mjs         dist/3D-Viewainius-Setup-<version>.exe
+//   node build.mjs         dist/3D-Viewainius-Setup-<version>.exe, and the same as 3D-Viewainius-Setup.exe (the website's download button)
 //   node build.mjs --dir   only the unpacked app, dist/win-unpacked (quicker, for a test)
 // The installed app holds resources/viewainius/{app, assets, .claude-plugin, claude-plugin, VERSION}: the same layout as the Mac app's Resources.
 import fs from 'node:fs';
@@ -26,6 +26,7 @@ const files = await build({ targets: Platform.WINDOWS.createTarget(dirOnly ? 'di
   files: ['main.cjs', 'preload.cjs', 'package.json'], extraResources: [{ from: path.join(here, 'stage'), to: '.', filter: ['**/*'] }],
   win: { icon: path.join(root, 'assets/icon/windows/icon.ico') }, nsis: { oneClick: true, perMachine: false, artifactName: '3D-Viewainius-Setup-${version}.${ext}' } } });
 const packed = path.join(root, 'dist', 'win-unpacked', 'resources', 'viewainius');
-for (const f of ['app/server.mjs', 'app/node_modules/three/build/three.module.js', 'app/node_modules/occt-import-js/package.json', 'claude-plugin/hooks/tell-app.ps1', 'VERSION'])
+for (const f of ['app/server.mjs', 'app/node_modules/three/build/three.module.js', 'app/node_modules/occt-import-js/package.json', 'claude-plugin/hooks/tell-app.ps1', 'claude-plugin/mcp/bridge.ps1', 'VERSION'])
   if (!fs.existsSync(path.join(packed, f))) throw new Error(`missing in the built app: ${f}`);
+if (!dirOnly) fs.copyFileSync(path.join(root, 'dist', `3D-Viewainius-Setup-${version}.exe`), path.join(root, 'dist', '3D-Viewainius-Setup.exe'));
 console.log(files.filter(f => f.endsWith('.exe')).join('\n') || path.join(root, 'dist', 'win-unpacked'));

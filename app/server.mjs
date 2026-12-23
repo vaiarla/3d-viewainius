@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { pluginList, installPlugin, importFile, importNotes, newProject, freeId, importing, elements, measure } from './imports.mjs';
+import { connect, refresh } from './claude-plugin.mjs';
 import { randomUUID } from 'node:crypto';
 import { upgradeNote } from './upgrades.mjs';
 import { APP, ASSETS, SUPPORT, PORT, DEFAULT_WS, DONATE_URL, VERSION, RELEASES_PAGE, RELEASES_API, CASK, workspace, scaffold, readConfig, writeConfig } from './paths.mjs';
@@ -25,6 +26,9 @@ async function pluginInstalled() {
   const c = claudeBin(); if (!c) return false;
   const r = await runOut(c, ['plugin', 'list', '--json']); pluginCache = { at: Date.now(), on: r.ok && /"3d-viewainius@/.test(r.out) }; return pluginCache.on;
 }
+const pluginSetup = c => ({ run: a => runOut(c, a), from: MARKET, support: SUPPORT, version: VERSION, bundled: insideAppBundle(MARKET) });
+// after an update of the app: its Claude plugin too, in the background. One at a time with a click on Connect.
+let pluginJob = !insideAppBundle(MARKET) || !claudeBin() ? Promise.resolve() : refresh(pluginSetup(claudeBin())).catch(e => console.error(`plugin refresh: ${e.message}`));
 const inDir = (a, b) => { const r = path.relative(b, a); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
 const mcp = mcpHandler({ port: PORT, onContact: () => { lastClaude = Date.now(); } });
 
@@ -44,7 +48,7 @@ function json(res, code, obj) { res.writeHead(code, { 'content-type': 'applicati
 // ---------- updates: ask once in a while what the newest release is; never downloads anything by itself ----------
 const UPDATE_CHECK_MS = 12 * 3600e3;
 const UPDATE_RETRY_MS = 600e3;   // after a failed check (offline, GitHub busy)
-let updateCache = { until: 0, latest: null, dmg: null };
+let updateCache = { until: 0, latest: null, dmg: null };   // dmg: the installer for this system (.exe on Windows)
 let updating = false, updateResult = null;   // updateResult: how the last click ended; { how: 'brew', version } = that version is on disk and waits for a restart
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 async function updateState() {
@@ -57,8 +61,9 @@ async function updateState() {
       updateCache = { until: Date.now() + UPDATE_CHECK_MS, latest: /^\d+(\.\d+)*$/.test(latest) ? latest : null, dmg };
     } catch { updateCache.until = Date.now() + UPDATE_RETRY_MS; }   // keep what was known
   }
-  const { latest } = updateCache;
-  return { current: VERSION, latest, available: !!latest && newer(latest, VERSION), page: RELEASES_PAGE, updating, result: updateResult };
+  const { latest, dmg } = updateCache;
+  return { current: VERSION, latest, available: !!latest && !!dmg && newer(latest, VERSION),   // a release may have no installer for this system
+    page: RELEASES_PAGE, updating, result: updateResult };
 }
 // Starts the update and returns at once: it can take minutes, and the page asks /api/update how it goes.
 function startUpdate() {
@@ -177,9 +182,10 @@ function useWorkspace(ws) {
   WS = scaffold(ws); OUT = path.join(WS, '.viewer'); fs.mkdirSync(OUT, { recursive: true });
   current = readJSON(path.join(OUT, 'state.json'))?.open || null;
   wsWatch?.close();
-  wsWatch = fs.watch(WS, { recursive: true }, (_e, f) => {
+  wsWatch = fs.watch(WS, { recursive: true }, (_e, name) => {
+    const f = name?.split(path.sep).join('/');   // Windows gives backslashes
     if (!f || f.startsWith('.viewer') || f.includes('.DS_Store') || /(^|\/)((plan-)?thumb\.png|views\.json(\.tmp)?)$/.test(f)) return;
-    changed.add(f.split(path.sep).join('/'));
+    changed.add(f);
     clearTimeout(timer); timer = setTimeout(() => { send({ type: 'change', paths: [...changed] }); changed = new Set(); }, 120);
   });
   wsWatch.on('error', e => console.error(`workspace ${ws}: ${e.message}`));   // without this, an error of the watcher would end the server
@@ -291,16 +297,9 @@ http.createServer(async (req, res) => {
     if (p === '/api/setup/seen' && req.method === 'POST') { writeConfig({ setupSeen: true }); return json(res, 200, { ok: true }); }
     if (p === '/api/setup/connect' && req.method === 'POST') {   // installs the Claude Code plugin from the folder that ships with the app
       const c = claudeBin(); if (!c) return json(res, 400, { error: 'Claude Code is not installed' });
-      let market = MARKET;
-      if (insideAppBundle(MARKET)) {   // inside the app: copy to a stable folder first (the app may run from a temporary translocated copy)
-        market = path.join(SUPPORT, 'claude-marketplace'); fs.rmSync(market, { recursive: true, force: true });
-        for (const d of ['.claude-plugin', 'claude-plugin']) fs.cpSync(path.join(MARKET, d), path.join(market, d), { recursive: true });
-        await runOut(c, ['plugin', 'marketplace', 'update', 'viewainius']);
-      }
-      const steps = [['plugin', 'marketplace', 'add', market], ['plugin', 'install', '3d-viewainius@viewainius', '--scope', 'user']], log = [];
-      for (const a of steps) { const r = await runOut(c, a); log.push(`$ claude ${a.join(' ')}\n${r.out}`);
-        if (!r.ok && !/already/i.test(r.out)) return json(res, 500, { error: 'install failed', log: log.join('\n') }); }
-      pluginCache.at = 0; return json(res, 200, { ok: true, plugin: await pluginInstalled(), log: log.join('\n') });
+      const r = await (pluginJob = pluginJob.catch(() => {}).then(() => connect(pluginSetup(c))));
+      if (!r.ok) return json(res, 500, { error: 'install failed', log: r.log });
+      pluginCache.at = 0; return json(res, 200, { ok: true, plugin: await pluginInstalled(), log: r.log });
     }
     if (p === '/api/setup/install-claude' && req.method === 'POST') {   // a Terminal window running Anthropic's own installer, in plain sight
       openClaudeInstaller(SUPPORT);
