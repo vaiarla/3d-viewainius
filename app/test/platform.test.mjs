@@ -18,8 +18,8 @@ const only = { skip: !onWindows && 'needs Windows (runs on GitHub, .github/workf
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'viewainius-platform-'));
 
 test('both systems offer the same functions, and the server gets all of them', () => {
-  assert.deepEqual(Object.keys(win).filter(k => k !== 'claudeCodeIn').sort(), Object.keys(mac).sort());   // claudeCodeIn: a step inside claudeSessions(), apart for the test below
-  assert.deepEqual(Object.keys(picked).sort(), Object.keys(mac).sort());
+  assert.deepEqual(Object.keys(win).sort(), Object.keys(mac).sort());   // claudeCodeIn: a step inside claudeSessions(), apart for the test below
+  assert.deepEqual(Object.keys(picked).sort(), Object.keys(mac).filter(k => k !== 'claudeCodeIn').sort());
   assert.equal(picked.INSTALLER_EXT, onWindows ? '.exe' : '.dmg');
 });
 
@@ -72,6 +72,25 @@ test('Windows: finds programs, sees what runs, keeps system folders safe', only,
   assert.ok(Array.isArray(await win.claudeSessions()));
   for (const d of ['C:\\', os.homedir(), path.dirname(os.homedir()), 'C:\\Windows\\Temp', 'D:\\']) assert.equal(win.isSystemFolder(d), true, d);
   for (const d of [path.join(os.homedir(), 'Documents', '3D Viewainius'), 'D:\\models']) assert.equal(win.isSystemFolder(d), false, d);
+});
+test('Mac: Claude Code is found by its file name, by its command, and by what the hooks said (BUG-019)', () => {
+  // as seen on 2026-12-23: 2.1.355 (file "claude"), 2.1.357 (file named after the version), the desktop app, an editor
+  const names = '  750 claude\n  251 2.1.357\n  300 Claude\n  400 node\n  500 3D Viewainius\n';
+  const commands = '  750 01-02:43:17 claude\n  251    04:10 /Users/me/.local/bin/claude\n  300    10:00 /Applications/Claude.app/Contents/MacOS/Claude\n  400 01:00:00 /opt/some thing/renamed\n  500 00:05 /Applications/3D Viewainius.app/Contents/MacOS/3D Viewainius\n';
+  const now = Date.now(), found = known => mac.claudeCodeIn(names, commands, known, now).sort();
+  assert.deepEqual(found([]), ['251', '750']);
+  assert.deepEqual(found([{ pid: 400, at: now - 60000 }]), ['251', '400', '750'], 'a name nobody expected: the hooks named this process while it ran');
+  assert.deepEqual(found([{ pid: 500, at: now - 60000 }]), ['251', '750'], 'started after the hook spoke: another program with the same id');
+  assert.deepEqual(found([{ pid: 999, at: now }]), ['251', '750'], 'gone');
+});
+test('Mac: a running Claude Code whose file is named after its version is found, with its folder', { skip: process.platform !== 'darwin' && 'needs macOS' }, async () => {
+  const dir = fs.realpathSync(temp()), file = path.join(dir, '9.9.9'), link = path.join(dir, 'claude'); let c;
+  try {
+    fs.writeFileSync(path.join(dir, 'p.c'), '#include <unistd.h>\nint main(){sleep(30);return 0;}');
+    await new Promise((ok, no) => execFile('/usr/bin/cc', ['-o', file, path.join(dir, 'p.c')], e => e ? no(e) : ok()));
+    fs.symlinkSync(file, link); c = spawn(link, [], { cwd: dir, stdio: 'ignore' }); await new Promise((ok, no) => { c.on('spawn', ok); c.on('error', no); });
+    const s = (await mac.claudeSessions()).find(x => x.pid === String(c.pid)); assert.ok(s, 'found'); assert.equal(s.cwd, dir);
+  } finally { c?.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test('Windows: the Claude desktop app and its helpers are not taken for Claude Code', () => {
   const desk = 'C:\\App\\claude.exe', code = 'C:\\Users\\me\\.local\\bin\\claude.exe', term = 'C:\\WindowsTerminal.exe';

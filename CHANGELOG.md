@@ -3,6 +3,9 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.26 — 2026-12-23
+- **"Go to Claude" finds your open Claude Code again.** Since Claude Code 2.1.357 it opened a new Terminal window with each click, and the light on the button went out.
+
 ## 0.2.25 — 2026-12-23
 - **The Claude plugin updates with the app.** No more Reinstall after an update: restart Claude Code once, that is all.
 - Info: sizes and numbers stay on one line beside long names.

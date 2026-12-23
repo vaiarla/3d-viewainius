@@ -134,12 +134,13 @@ function claudeEvent(e, full = true) {
   }
   tellClaude();
 }
+const namedByHooks = () => [...claudeBySession.values()].filter(s => s.pid);   // { pid, at } of the sessions that told us their process: found even when Claude Code's program gets another name
 let claudeTold = '';
 function tellClaude() { const now = claudeNow(), s = JSON.stringify(now); if (s !== claudeTold) { claudeTold = s; send({ type: 'claude', ...now }); } }
 setInterval(async () => {   // sessions that were closed without saying so (BUG-009)
   if (!claudeBySession.size) return;
   const known = [...claudeBySession.keys()];   // a session that starts during the check below is not judged by it
-  const procs = await claudeSessions(), claudePids = new Set(procs.map(p => Number(p.pid)));
+  const procs = await claudeSessions(namedByHooks()), claudePids = new Set(procs.map(p => Number(p.pid)));
   // a session whose Claude Code process is known: gone when no claude process has that id any more (also when macOS gave the id to another program)
   for (const id of known) { const s = claudeBySession.get(id); if (s?.pid && !claudePids.has(s.pid)) claudeBySession.delete(id); }
   // sessions from an older plugin (no process id): when more are followed than Claude Code runs here, forget the ones silent longest.
@@ -262,7 +263,7 @@ http.createServer(async (req, res) => {
     if (p === '/mcp') return mcp(req, res, req.method === 'POST' ? await body(req) : Buffer.alloc(0));
     if (p === '/api/claude/front' && req.method === 'POST') {   // bring the terminal of the Claude session that works in this workspace to the front
       const ours = new Set([...claudeBySession.values()].map(s => s.pid));   // Windows does not tell a session's folder: there, only the sessions the hooks named count
-      const here = (await claudeSessions()).filter(s => s.cwd === null ? ours.has(Number(s.pid)) : forThisWorkspace(s.cwd)), s = here.find(s => s.app);
+      const here = (await claudeSessions(namedByHooks())).filter(s => s.cwd === null ? ours.has(Number(s.pid)) : forThisWorkspace(s.cwd)), s = here.find(s => s.app);
       if (s) activateApp(s.app, s.window);
       return json(res, 200, { ok: !!s, app: s ? path.basename(s.app).replace(/\.(app|exe)$/i, '') : null, running: here.length > 0 });   // running without ok: a session whose window could not be found (tmux, ssh)
     }
