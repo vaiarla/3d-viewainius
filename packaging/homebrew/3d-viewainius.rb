@@ -2,8 +2,8 @@
 # mac/release.sh updates version and sha256 here; copy the file to the tap with each release.
 # Users run: brew install --cask vaiarla/tap/3d-viewainius
 cask "3d-viewainius" do
-  version "0.2.21"
-  sha256 "7a5a8365e96158c2afc0be9446a894375761479bbbd285a32c29325ead2330a1"
+  version "0.2.25"
+  sha256 "24555e917bd8beffc401fb2911b29ab5d94fb9f43fdeb855e8dc38dfb8ab465a"
 
   url "https://github.com/vaiarla/3d-viewainius/releases/download/v#{version}/3D-Viewainius-#{version}.dmg"
   name "3D Viewainius"
