@@ -1,0 +1,77 @@
+// One file per system with what differs between them, and the Windows copy of the Claude Code plugin.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { imageSize } from 'image-size';
+import * as mac from '../platform-mac.mjs';
+import * as win from '../platform-win.mjs';
+import * as picked from '../platform.mjs';
+import { windowsPlugin } from '../../windows/plugin/make.mjs';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), onWindows = process.platform === 'win32';
+const only = { skip: !onWindows && 'needs Windows (runs on GitHub, .github/workflows/windows.yml)' };
+const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'viewainius-platform-'));
+
+test('both systems offer the same functions, and the server gets all of them', () => {
+  assert.deepEqual(Object.keys(win).sort(), Object.keys(mac).sort());
+  assert.deepEqual(Object.keys(picked).sort(), Object.keys(mac).sort());
+  assert.equal(picked.INSTALLER_EXT, onWindows ? '.exe' : '.dmg');
+});
+
+test('the Windows plugin needs no sh: every hook has a PowerShell version, the tools an address', () => {
+  const dir = temp();
+  try {
+    windowsPlugin(path.join(root, 'claude-plugin'), dir);
+    const read = f => fs.readFileSync(path.join(dir, f), 'utf8'), hooks = Object.values(JSON.parse(read('hooks/hooks.json')).hooks).flat().flatMap(g => g.hooks);
+    assert.ok(hooks.length > 8);
+    for (const h of hooks) { assert.equal(h.command, 'powershell.exe'); assert.match(h.args.at(-1), /^(hook|event)$/); assert.ok(fs.existsSync(h.args.at(-2).replace('${CLAUDE_PLUGIN_ROOT}', dir))); }
+    assert.equal(hooks.filter(h => h.args.at(-1) === 'hook').length, 1);
+    assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).mcpServers.viewainius.url, 'http://127.0.0.1:7733/mcp');
+    assert.ok(fs.existsSync(path.join(dir, 'skills/3d-viewainius/SKILL.md'))); assert.ok(!fs.existsSync(path.join(dir, 'mcp')));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Windows: the hook script passes on only what the app needs, and prints the answer', only, async () => {
+  let got = '', url = ''; const s = http.createServer((q, r) => { got = ''; url = q.url; q.on('data', d => got += d); q.on('end', () => r.end('noted: ąž')); });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const run = (route, input) => new Promise((ok, no) => { const c = execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'windows/plugin/tell-app.ps1'), route, String(s.address().port)],
+    (e, out) => e ? no(e) : ok(out)); c.stdin.end(JSON.stringify(input)); });
+  try {
+    const base = { session_id: 'abc', cwd: 'C:\\some folder\\ąž', model: 'claude-opus-5', hook_event_name: 'PostToolUse', tool_name: 'Read' };
+    const sent = () => { const o = JSON.parse(got); delete o.pid; return o; };
+    assert.equal(await run('event', { ...base, prompt: 'my private words', tool_input: { model: 'nested' }, tool_response: { text: 'PASSWORD=hunter2' }, error: 'cat: PASSWORD=hunter2' }), '');
+    assert.deepEqual(sent(), base); assert.equal(url, '/api/claude/event');
+    assert.equal(await run('hook', { ...base, hook_event_name: 'UserPromptSubmit' }), 'noted: ąž'); assert.equal(url, '/api/hook?v=2');
+    await run('event', { session_id: 'abc', hook_event_name: 'StopFailure', error: 'rate_limit' }); assert.equal(sent().error, 'rate_limit');
+  } finally { s.close(); }
+});
+
+const PDF = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R>>endobj
+4 0 obj<</Length 19>>stream
+10 10 50 50 re f   
+endstream endobj
+trailer<</Root 1 0 R>>`;
+test('Windows: a PDF and a picture become a PNG of the asked size; a damaged file is refused', only, async () => {
+  const dir = temp(), f = n => path.join(dir, n), size = n => { const { width, height, type } = imageSize(fs.readFileSync(f(n))); return [width, height, type]; };
+  try {
+    fs.writeFileSync(f("it's a plan ąž $(1).pdf"), PDF); await win.rasterize(f("it's a plan ąž $(1).pdf"), f('a.png'), 1000);
+    assert.deepEqual(size('a.png'), [1000, 500, 'png']);
+    await win.rasterize(f('a.png'), f('b.png'), 300); assert.deepEqual(size('b.png'), [300, 150, 'png']);
+    fs.writeFileSync(f('bad.pdf'), 'no pdf'); await assert.rejects(win.rasterize(f('bad.pdf'), f('c.png'), 300), /could not read/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test('Windows: finds programs, sees what runs, keeps system folders safe', only, async () => {
+  assert.match(win.findTool('node'), /node\.exe$/i); assert.equal(win.findTool('no-such-tool'), null);
+  assert.equal(await win.isRunning('node'), true); assert.equal(await win.isRunning('no-such-program'), false);
+  assert.ok(Array.isArray(await win.claudeSessions()));
+  for (const d of ['C:\\', os.homedir(), path.dirname(os.homedir()), 'C:\\Windows\\Temp', 'D:\\']) assert.equal(win.isSystemFolder(d), true, d);
+  for (const d of [path.join(os.homedir(), 'Documents', '3D Viewainius'), 'D:\\models']) assert.equal(win.isSystemFolder(d), false, d);
+});

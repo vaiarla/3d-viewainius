@@ -11,14 +11,12 @@ import { randomUUID } from 'node:crypto';
 import { upgradeNote } from './upgrades.mjs';
 import { APP, ASSETS, SUPPORT, PORT, DEFAULT_WS, DONATE_URL, VERSION, RELEASES_PAGE, RELEASES_API, CASK, workspace, scaffold, readConfig, writeConfig } from './paths.mjs';
 import { mcpHandler } from './mcp.mjs';
-import { findTool, openUrl, claudeSessions, activateApp, reveal, openTerminal, openTerminalScript, isSystemFolder, insideAppBundle, INSTALLED_APP } from './platform.mjs';
+import { findTool, openUrl, claudeSessions, activateApp, reveal, openTerminal, openClaudeInstaller, isSystemFolder, insideAppBundle, INSTALLED_APP, INSTALLER_EXT, CLAUDE_INSTALL } from './platform.mjs';
 
 let WS, OUT, wsWatch = null;   // set by useWorkspace(); the wizard can switch it
 let lastClaude = null;          // when Claude Code last used the tools (shown in the setup panel)
 const MARKET = path.dirname(APP);   // holds .claude-plugin/marketplace.json (the repo, or Contents/Resources in the app)
 const claudeBin = () => findTool('claude');
-// Anthropic's installer for Claude Code (the terminal tool), as given at https://code.claude.com/docs/en/setup. Fixed text: nothing from a request goes into it.
-const CLAUDE_INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash';
 const RUN_MS = 10 * 60e3;   // long enough for Homebrew to download an update
 const runOut = (cmd, args) => new Promise(ok => execFile(cmd, args, { timeout: RUN_MS, maxBuffer: 1 << 22 }, (e, so, se) => ok({ ok: !e, out: (so + se).trim() })));
 let pluginCache = { at: 0, on: false };
@@ -55,7 +53,7 @@ async function updateState() {
       const r = await fetch(RELEASES_API, { headers: { 'user-agent': '3d-viewainius', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const rel = await r.json(), latest = String(rel.tag_name || '').replace(/^v/, '');
-      const dmg = (rel.assets || []).map(a => String(a.browser_download_url)).find(u => u.startsWith(`${RELEASES_PAGE}/download/`) && u.endsWith('.dmg')) || null;
+      const dmg = (rel.assets || []).map(a => String(a.browser_download_url)).find(u => u.startsWith(`${RELEASES_PAGE}/download/`) && u.endsWith(INSTALLER_EXT)) || null;
       updateCache = { until: Date.now() + UPDATE_CHECK_MS, latest: /^\d+(\.\d+)*$/.test(latest) ? latest : null, dmg };
     } catch { updateCache.until = Date.now() + UPDATE_RETRY_MS; }   // keep what was known
   }
@@ -70,7 +68,7 @@ function startUpdate() {
 }
 // installed with Homebrew: let Homebrew replace the app. Otherwise, or when Homebrew has no newer one, download the .dmg in the browser.
 async function doUpdate() {
-  const brew = insideAppBundle(APP) && findTool('brew');   // not from a source copy: that would replace the installed app beside it
+  const brew = INSTALLED_APP && insideAppBundle(APP) && findTool('brew');   // not from a source copy: that would replace the installed app beside it
   if (brew && (await runOut(brew, ['list', '--cask', CASK])).ok) {
     await runOut(brew, ['update']);
     await runOut(brew, ['upgrade', '--cask', CASK]);
@@ -79,7 +77,7 @@ async function doUpdate() {
     let disk = ''; try { disk = fs.readFileSync(path.join(INSTALLED_APP, 'Contents/Resources/VERSION'), 'utf8').trim(); } catch {}
     if (/^\d+(\.\d+)*$/.test(disk) && newer(disk, VERSION)) return { how: 'brew', version: disk, app: INSTALLED_APP };
   }
-  await updateState(); openUrl(updateCache.dmg || RELEASES_PAGE); return { how: updateCache.dmg ? 'dmg' : 'page' };
+  await updateState(); openUrl(updateCache.dmg || RELEASES_PAGE); return { how: updateCache.dmg ? INSTALLER_EXT.slice(1) : 'page' };
 }
 
 // a Claude session belongs to this workspace when it runs inside it, or in the folder that holds it
@@ -142,7 +140,7 @@ setInterval(async () => {   // sessions that were closed without saying so (BUG-
   // sessions from an older plugin (no process id): when more are followed than Claude Code runs here, forget the ones silent longest.
   // Processes that a followed session already names are not counted for them.
   const named = new Set(known.map(id => claudeBySession.get(id)?.pid).filter(Boolean));
-  const live = procs.filter(p => forThisWorkspace(p.cwd) && !named.has(Number(p.pid))).length;
+  const live = procs.filter(p => (p.cwd === null || forThisWorkspace(p.cwd)) && !named.has(Number(p.pid))).length;
   const old = known.filter(id => claudeBySession.has(id) && !claudeBySession.get(id).pid).sort((x, y) => claudeBySession.get(x).at - claudeBySession.get(y).at);
   for (const id of old.slice(0, Math.max(0, old.length - live))) claudeBySession.delete(id);
   tellClaude();
@@ -250,9 +248,9 @@ http.createServer(async (req, res) => {
   try {
     if (p === '/mcp') return mcp(req, res, req.method === 'POST' ? await body(req) : Buffer.alloc(0));
     if (p === '/api/claude/front' && req.method === 'POST') {   // bring the terminal of the Claude session that works in this workspace to the front
-      const here = (await claudeSessions()).filter(s => forThisWorkspace(s.cwd)), s = here.find(s => s.app);
-      if (s) activateApp(s.app);
-      return json(res, 200, { ok: !!s, app: s ? path.basename(s.app, '.app') : null, running: here.length > 0 });   // running without ok: a session whose window could not be found (tmux, ssh)
+      const here = (await claudeSessions()).filter(s => s.cwd === null || forThisWorkspace(s.cwd)), s = here.find(s => s.app);
+      if (s) activateApp(s.app, s.window);
+      return json(res, 200, { ok: !!s, app: s ? path.basename(s.app).replace(/\.(app|exe)$/i, '') : null, running: here.length > 0 });   // running without ok: a session whose window could not be found (tmux, ssh)
     }
     if (p === '/api/hook' && req.method === 'POST') {   // the plugin's prompt hook: marks and dropped files, once, only for sessions in this workspace
       let e = {}; try { e = JSON.parse((await body(req)).toString()) || {}; } catch {}
@@ -267,7 +265,7 @@ http.createServer(async (req, res) => {
     if (p === '/api/claude/state') return json(res, 200, claudeNow());
     if (p === '/api/update') return json(res, 200, await updateState());
     if (p === '/api/update/install' && req.method === 'POST') { startUpdate(); return json(res, 200, await updateState()); }
-    if (p === '/api/quit' && req.method === 'POST') { json(res, 200, { ok: true }); setTimeout(() => process.exit(0), 100); return; }   // the Mac app's restart after an update: the old server must not be reused
+    if (p === '/api/quit' && req.method === 'POST') { json(res, 200, { ok: true }); setTimeout(() => process.exit(0), 100); return; }   // the app's restart after an update: the old server must not be reused
     if (p === '/api/info') return json(res, 200, { version: VERSION, workspace: WS, open: current, annotation: path.join(OUT, 'annotation.png'), napkin: path.join(OUT, 'napkin.png') });   // cheap, for the tools
     if (p === '/api/setup') {   // the first-run wizard
       const c = readConfig(), cl = claudeBin();
@@ -297,12 +295,12 @@ http.createServer(async (req, res) => {
       pluginCache.at = 0; return json(res, 200, { ok: true, plugin: await pluginInstalled(), log: log.join('\n') });
     }
     if (p === '/api/setup/install-claude' && req.method === 'POST') {   // a Terminal window running Anthropic's own installer, in plain sight
-      openTerminalScript(path.join(SUPPORT, 'Install Claude Code.command'), `echo "3D Viewainius: installing Claude Code with Anthropic's installer:"\necho "  ${CLAUDE_INSTALL}"\necho\n${CLAUDE_INSTALL}\necho\necho "When it says it is installed, go back to 3D Viewainius. To sign in, type: claude"`);
+      openClaudeInstaller(SUPPORT);
       return json(res, 200, { ok: true });
     }
     if (p === '/api/setup/terminal' && req.method === 'POST') {   // a Terminal window with Claude Code in the workspace
       const c = claudeBin(); if (!c) return json(res, 400, { error: 'Claude Code is not installed' });
-      openTerminal(WS, c, path.join(SUPPORT, 'Open Claude in workspace.command')); return json(res, 200, { ok: true });
+      openTerminal(WS, c, SUPPORT); return json(res, 200, { ok: true });
     }
     if (p === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -389,10 +387,10 @@ http.createServer(async (req, res) => {
     if (p === '/api/cmd') {   // /api/cmd?type=view&key=front  |  /api/cmd?type=tab&name=library
       send(Object.fromEntries(u.searchParams)); return json(res, 200, { sent: Object.fromEntries(u.searchParams), viewers: clients.size });
     }
-    if (p === '/api/window') {   // picture of the whole app window, taken by the Mac app
+    if (p === '/api/window') {   // picture of the whole app window, taken by the app's window
       if (!clients.size) return json(res, 503, { error: 'no viewer is open' });
       const file = await askViewer({ type: 'window' });
-      return file ? json(res, 200, { file }) : json(res, 504, { error: 'no answer: only the Mac app can take window pictures' });
+      return file ? json(res, 200, { file }) : json(res, 504, { error: 'no answer: only the window of the app can take window pictures' });
     }
     if (p === '/api/window-done') { const file = path.join(OUT, 'window.png'); if (req.method === 'POST') fs.writeFileSync(file, await body(req));
       pendingShots.get(u.searchParams.get('id'))?.(file); return json(res, 200, { file }); }

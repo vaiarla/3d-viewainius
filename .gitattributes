@@ -1,0 +1,2 @@
+# The same line endings everywhere: Git for Windows would turn them into CRLF, which breaks the shell scripts and the skill header.
+* text=auto eol=lf

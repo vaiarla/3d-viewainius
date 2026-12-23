@@ -1,0 +1,12 @@
+{
+  "name": "3d-viewainius-windows",
+  "productName": "3D Viewainius",
+  "version": "0.0.0",
+  "private": true,
+  "description": "3D Viewainius: the window on Windows",
+  "author": "3D Viewainius",
+  "license": "GPL-3.0-or-later",
+  "main": "main.cjs",
+  "scripts": { "start": "electron .", "dist": "node build.mjs" },
+  "devDependencies": { "electron": "45.8.2", "electron-builder": "26.18.0" }
+}

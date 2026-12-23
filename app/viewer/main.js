@@ -241,7 +241,7 @@ document.addEventListener('contextmenu', e => {
   e.preventDefault();
   const p = c.dataset.open, x = [...lists.items, ...lists.projects].find(x => x.path === p);
   const used = x?.usedBy?.length ? `<div class="warn">Used by ${esc(x.usedBy.join(', '))}</div>` : '';
-  menu.innerHTML = `<button data-act="open">Open</button><button data-act="rename">Rename…</button><button data-act="copy">Copy path for Claude</button><button data-act="reveal">Show in Finder</button><hr>${used}<button data-act="move"${used ? ' disabled' : ''}>Move to ${p.startsWith('projects/') ? 'Library' : 'Projects'}</button><button data-act="delete" class="bad">Move to trash…</button>`;
+  menu.innerHTML = `<button data-act="open">Open</button><button data-act="rename">Rename…</button><button data-act="copy">Copy path for Claude</button><button data-act="reveal">${/Windows/.test(navigator.userAgent) ? 'Show in folder' : 'Show in Finder'}</button><hr>${used}<button data-act="move"${used ? ' disabled' : ''}>Move to ${p.startsWith('projects/') ? 'Library' : 'Projects'}</button><button data-act="delete" class="bad">Move to trash…</button>`;
   menu.hidden = false; menu.style.left = Math.min(e.clientX, innerWidth - 230) + 'px'; menu.style.top = Math.min(e.clientY, innerHeight - 250) + 'px';
   menu.onclick = async ev => {
     const a = ev.target.dataset.act; if (!a) return; ev.stopPropagation();
@@ -293,7 +293,8 @@ addEventListener('drop', async e => {
 });
 
 // ---------- setup: workspace folder + Claude Code plugin (opens by itself on first launch) ----------
-const mac = window.webkit?.messageHandlers?.native;
+const appWindow = window.webkit?.messageHandlers?.native || window.viewainiusWindow;   // mac/main.swift or windows/main.cjs; none in a plain browser
+window.viewainiusWindow?.onFolder(dir => window.folderChosen?.(dir));
 let restartHint = false;   // just installed or reinstalled: the panel says to restart Claude Code until it is closed
 async function setupState() { const s = await fetch('/api/setup').then(r => r.json()); claude.plugin = !!s.plugin; showClaude(); if (s.donate) { $('#beer').href = s.donate; $('#beer').hidden = false; } return s; }
 // ---------- the Claude button: is the plugin installed, and what is Claude Code doing right now (told by the plugin's hooks) ----------
@@ -321,7 +322,7 @@ async function showSetup() {
   const step = (n, done, title, body) => `<div class="step${done ? ' done' : ''}"><h4><span class="n">${done ? '✓' : n}</span>${title}</h4>${body}</div>`;
   $('#sbody').innerHTML =
     step(1, s.chosen, 'Workspace folder', `<p>Your library and projects live here, outside the app. Claude Code works in this folder.</p>
-      <div class="row"><input type="text" id="wsin" value="${esc(s.workspace)}" spellcheck="false">${mac ? '<button class="hbtn" data-choose>Choose…</button>' : ''}<button class="hbtn" data-usews>Use this folder</button></div>`) +
+      <div class="row"><input type="text" id="wsin" value="${esc(s.workspace)}" spellcheck="false">${appWindow ? '<button class="hbtn" data-choose>Choose…</button>' : ''}<button class="hbtn" data-usews>Use this folder</button></div>`) +
     step(2, s.plugin, 'Claude Code', !s.claude
       ? `<p>Claude Code is not installed. It is Anthropic's tool that runs in the Terminal, not the Claude desktop app (that one cannot drive this viewer). It needs a paid Claude plan.</p>
          <p>The button opens Terminal and runs Anthropic's own installer: <code>${esc(s.claudeInstall)}</code>. <a href="https://code.claude.com/docs/en/setup">Other ways to install</a></p>
@@ -339,7 +340,7 @@ $('#claudebtn').onclick = showSetup;
 $('#setup').addEventListener('click', async e => {
   const t = e.target;
   if (t.matches('[data-close]') || t.id === 'setup') { $('#setup').hidden = true; restartHint = false; fetch('/api/setup/seen', { method: 'POST' }); return; }
-  if (t.matches('[data-choose]')) mac.postMessage({ cmd: 'chooseFolder' });
+  if (t.matches('[data-choose]')) appWindow.postMessage({ cmd: 'chooseFolder' });
   if (t.matches('[data-usews]')) { const r = await fetch(`/api/setup/workspace?path=${encodeURIComponent($('#wsin').value)}`, { method: 'POST' }).then(r => r.json());
     if (r.error) return toast(r.error); toast('Workspace: ' + r.workspace); refreshLists(); showSetup(); }
   if (t.matches('[data-connect]')) { t.disabled = true; t.textContent = 'Installing…';
@@ -363,11 +364,12 @@ $('#updnote').onclick = () => { $('#updnote').hidden = true; };
 function showUpdate(u) {
   const finished = upd.updating && !u.updating, r = u.result, ready = r?.how === 'brew'; upd = u;
   const b = $('#updbtn'); b.hidden = !u.available && !ready; b.disabled = u.updating;
-  b.textContent = u.updating ? 'Updating…' : ready ? (mac ? 'Restart to finish' : 'Updated: restart the app') : `Update to ${u.latest}`;
+  b.textContent = u.updating ? 'Updating…' : ready ? (appWindow ? 'Restart to finish' : 'Updated: restart the app') : `Update to ${u.latest}`;
   if (!finished) return;
   if (ready) updateNote(`${r.version} is installed`, 'macOS will block the first start once: open System Settings › Privacy & Security and click Open Anyway.');
   else if (r?.how === 'dmg') updateNote(`Downloading ${u.latest} in your browser`, 'Quit the app, open the .dmg and drag the app into Applications. Choose Replace.');
-  else if (r?.how === 'page') updateNote('Download page opened in your browser', 'Download the .dmg there, quit the app and drag the new one into Applications.');
+  else if (r?.how === 'exe') updateNote(`Downloading ${u.latest} in your browser`, 'Quit the app, then open the downloaded file. It replaces the old version.');
+  else if (r?.how === 'page') updateNote('Download page opened in your browser', 'Download the new version there, quit the app and install it.');
   else updateNote('Update failed', 'Try again, or download the new version from GitHub.');
 }
 // the server asks GitHub at most twice a day; while an update runs, this asks the server how it goes
@@ -378,7 +380,7 @@ async function checkUpdate(install) {
 }
 checkUpdate();
 $('#updbtn').addEventListener('click', () => {
-  if (upd.result?.how === 'brew') return mac?.postMessage({ cmd: 'restart', app: upd.result.app });
+  if (upd.result?.how === 'brew') return appWindow?.postMessage({ cmd: 'restart', app: upd.result.app });
   $('#updnote').hidden = true; showUpdate({ ...upd, updating: true }); checkUpdate(true);
 });
 
@@ -423,7 +425,7 @@ function connect() {
     if (m.type === 'control' && stage.model) stage.setControl(m.key, m.value === 'true' ? true : m.value === 'false' ? false : isNaN(+m.value) ? m.value : +m.value);
     if (m.type === 'layer' && stage.model) { stage.setLayer(m.key, m.value !== 'false'); syncControls(); }
     if (m.type === 'tab') { tab(m.name); if (m.name !== 'preview') refreshLists(); }
-    if (m.type === 'window') mac?.postMessage({ cmd: 'snapshot', id: m.id });
+    if (m.type === 'window') appWindow?.postMessage({ cmd: 'snapshot', id: m.id });
     if (m.type === 'consumed') markup.consumed();
     if (m.type === 'element-seen') { elementSent = true; drawElements(); }
     if (m.type === 'napkin-seen') napkin.consumed();
