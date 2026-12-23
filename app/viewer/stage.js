@@ -176,7 +176,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       loadGLB: async (rel, { layer: lk = 'main' } = {}) => {
         const src = callerSrc(); if (top) m.loaded.push(rel);
         const gl = await new Promise((ok, no) => glb.load(`${base}${dir}/${rel}?v=${stamp}`, ok, undefined, e => no(new Error(`could not load ${dir}/${rel}: ${e.message || e}`))));
-        gl.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.userData.src = `${dir}/${rel} · ${o.name || 'mesh'} (loaded at ${src})`; } });
+        gl.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.userData.fromFile = true; o.userData.src = `${dir}/${rel} · ${o.name || 'mesh'} (loaded at ${src})`; } });
         gl.scene.userData.file = rel; layer(lk).add(gl.scene); return gl.scene;
       },
       // a 2D plan (DWG/DXF imported by app/importers/dxf.mjs) drawn flat on the ground: the "carpet" to place things on.

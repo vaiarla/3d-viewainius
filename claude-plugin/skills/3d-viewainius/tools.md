@@ -26,6 +26,9 @@ Licences and installs were looked up on 2026-12-23. They change: read the tool's
 | a part for a workshop or another CAD program | exact STEP file | [build123d](https://github.com/build123d/build123d) | Apache | Python: `build123d` |
 | a building for an architect | BIM (IFC) file | [IfcOpenShell](https://github.com/IfcOpenShell/IfcOpenShell) | LGPL | Python: `ifcopenshell` |
 
+| a finished room, house or product to show or sell | a realistic picture, or a short film | [Blender](https://www.blender.org) with Cycles (tried) | GPL; the pictures belong to the user, also for commercial use | Python: `bpy` (about 250 MB, needs the exact Python version it names), or the Blender app |
+| the same, with much glass or many lamps | exact light, slower | [LuxCoreRender](https://github.com/LuxCoreRender/LuxCore), [Mitsuba 3](https://github.com/mitsuba-renderer/mitsuba3) | Apache; BSD | Python: `pyluxcore`, `mitsuba` |
+
 The list is a start, not a limit: for another need, look for an open tool and check its licence the same way.
 
 ## Before you install
@@ -44,6 +47,20 @@ Ask for the fixture's photometric file: `.ies`, or `.ldt` (EULUMDAT, common in E
 - `rtrace -I` gives red, green, blue: lux = 179 × (0.265 R + 0.67 G + 0.065 B). `-ab 0` is the lamp alone, `-ab 5` with the light from walls and ceiling.
 - Check: straight below one lamp, alone, lux = candela / distance². The room's average is total lumen × utilisation factor / floor area, with a factor of about 0.4 to 0.8 in ordinary rooms; above 1 only in large, pale rooms with lamps that shine straight down.
 - State the wall, ceiling and floor reflectance you assumed, and that lamps lose light with age and dust: standards count that in with a maintenance factor.
+
+## Realistic pictures
+
+1. Open the model, show what the picture needs (walls at full height, doors, layers), then call `export_glb`. Copy the file to a temporary folder outside the workspace.
+2. Tried: `uv run --python 3.13 --with bpy==5.3.1 python render.py`. The script starts from `read_factory_settings(use_empty=True)`, imports the GLB, adds sun, sky, ground and camera, and renders with Cycles.
+   Blender has z up: a point (x, y, z) of the model is (x, -z, y) there.
+3. Turn the graphics chip on in the Cycles preferences: `compute_device_type` `METAL` on a Mac, `OPTIX`, `CUDA`, `HIP` or `ONEAPI` elsewhere, then `scene.cycles.device = 'GPU'`. The first run prepares the chip and can take minutes; run it in the background.
+4. **Draft first:** 40 % size, about 50 samples, denoise on: seconds. Look at it, correct it, and only then make the large one (200 to 300 samples).
+   What went wrong in drafts: a room far too dark (raise `view_settings.exposure` by 2 to 3), the camera inside a cabinet (black area), a plant or slats in front of the view.
+5. A room needs a ceiling, or the sky lights it from above. The ground goes where the building meets it, not at the foot of its piles.
+6. A picture shows no more detail than the model has: boxes stay boxes. Say so before a long render, and offer to refine what is in view.
+7. Say what you added (sky, sun, grass) and that the sun is not the real one for the address, unless you calculated it. A picture shows the look, not the amount of light: for lux or daylight use Radiance.
+
+Save the picture where the user wants it, else in `projects/<id>/renders/`.
 
 ## Calculate, then prove it
 

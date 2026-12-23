@@ -11,7 +11,7 @@ Call "workspace" first to learn where the workspace folder is and what is in it.
 
 // Title and hints per tool, for Claude's permission questions. "Reads only" may still save a picture in .viewer/.
 const HINTS = { workspace: ['Show the workspace', true], open: ['Open a model in the app', false], status: ['Read the build result', true], screenshot: ['Take a picture of the preview', true],
-  window: ['Take a picture of the app window', true], set_view: ['Change the view', false], set_control: ['Change a control of the model', false], set_layer: ['Show or hide a layer', false],
+  export_glb: ['Save the open model as a GLB file', true], window: ['Take a picture of the app window', true], set_view: ['Change the view', false], set_control: ['Change a control of the model', false], set_layer: ['Show or hide a layer', false],
   upgrades: ['List what an update can replace', true], marks: ['Read what the user pointed at', true], import: ['Import a CAD file', false] };
 const annotations = name => ({ title: HINTS[name][0], readOnlyHint: HINTS[name][1], destructiveHint: false, openWorldHint: false });
 
@@ -22,6 +22,7 @@ const TOOLS = [
   ['open', 'Show a model in the preview and wait for its build result (ok, or an error with file:line).', S({ path: str('workspace folder of the model, e.g. library/items/brake-disc-caliper or projects/sample-apartment') }, ['path'])],
   ['status', 'Last build result of the model in the preview: state, error with file:line, size in metres, triangles, warnings, camera, views, controls.', S()],
   ['screenshot', 'Picture of the preview (current camera, or a named view of the model). Look at it after each change.', S({ view: str('optional view key declared by the model') })],
+  ['export_glb', 'Save the open model, as it is shown now, as a GLB file for another program such as Blender (metres, y up). Answers with the path of the file; each call replaces the last one, so copy it to keep it. Labels, lines, dimensions, flat plans and hidden parts are left out.', S()],
   ['window', 'Picture of the whole app window, with panels and any error banner.', S()],
   ['set_view', 'Move the preview camera to a named view of the model.', S({ key: str('view key') }, ['key'])],
   ['set_control', "Set one of the model's controls (toggle: true/false, choice: option key, slider: number or 'lo,hi'), or open a door or drawer listed under \"moving\" in status (true, false, or degrees / metres).", S({ key: str('control key'), value: str('new value') }, ['key', 'value'])],
@@ -49,6 +50,7 @@ export function mcpHandler({ port, onContact }) {
     status: () => get('/api/status').then(text),
     async screenshot({ view } = {}) { const r = await get(`/api/screenshot?width=1280${view ? `&view=${encodeURIComponent(view)}` : ''}`);   // 1280 px keeps it under the tool output cap
       return r.file ? image(r.file, `state: ${r.status?.state}  ${r.status?.path || ''}`) : text(r); },
+    export_glb: () => get('/api/export').then(text),
     async window() { const r = await get('/api/window'); return r.file ? image(r.file, 'app window') : text(r); },
     set_view: ({ key }) => get(`/api/cmd?type=view&key=${encodeURIComponent(key)}`).then(text),
     set_control: ({ key, value }) => get(`/api/cmd?type=control&key=${encodeURIComponent(key)}&value=${encodeURIComponent(value)}`).then(text),

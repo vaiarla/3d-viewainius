@@ -49,7 +49,7 @@ test('refuses unsafe paths', async () => {
 test('Claude tools: initialize, list, workspace', async () => {
   assert.equal((await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })).result.serverInfo.name, '3d-viewainius');
   const names = (await mcp('tools/list')).result.tools.map(t => t.name);
-  for (const n of ['workspace', 'open', 'status', 'screenshot', 'marks', 'import']) assert.ok(names.includes(n), n);
+  for (const n of ['workspace', 'open', 'status', 'screenshot', 'marks', 'import', 'export_glb']) assert.ok(names.includes(n), n);
   const w = JSON.parse((await mcp('tools/call', { name: 'workspace', arguments: {} })).result.content[0].text);
   assert.ok(w.items.length >= 1 && w.workspace);
   assert.equal((await mcp('tools/call', { name: 'nope', arguments: {} })).error.code, -32602);
