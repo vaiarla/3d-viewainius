@@ -29,7 +29,7 @@ test('lists the starter library of a new workspace', async () => {
   const l = await fetch(`${B}/api/list`).then(r => r.json());
   assert.ok(l.items.length >= 1 && l.items[0].hasModel);
   assert.match((await fetch(`${B}/api/info`).then(r => r.json())).version, /^\d+\.\d+/, 'the app knows its version');
-  assert.equal((await fetch(`${B}/api/setup`).then(r => r.json())).claudeInstall, 'curl -fsSL https://claude.ai/install.sh | bash', 'the setup panel shows the installer command it would run');
+  assert.equal((await fetch(`${B}/api/setup`).then(r => r.json())).claudeInstall, process.platform === 'win32' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash', 'the setup panel shows the installer command it would run');
 });
 test('refuses other websites and other local servers', async () => {
   const code = h => fetch(`${B}/api/list`, { headers: h }).then(r => r.status);

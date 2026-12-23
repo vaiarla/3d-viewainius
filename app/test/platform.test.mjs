@@ -51,14 +51,11 @@ test('Windows: the hook script passes on only what the app needs, and prints the
   } finally { s.close(); }
 });
 
-const PDF = `%PDF-1.4
-1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
-2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
-3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R>>endobj
-4 0 obj<</Length 19>>stream
-10 10 50 50 re f   
-endstream endobj
-trailer<</Root 1 0 R>>`;
+const PDF = (() => {   // one page of 200 x 100 points with a square on it, with a correct index table
+  const draw = '10 10 50 50 re f', objs = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Resources<<>>/Contents 4 0 R>>', `<</Length ${draw.length}>>stream\n${draw}\nendstream`];
+  let out = '%PDF-1.4\n'; const at = objs.map((o, i) => { const n = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return n; }), xref = out.length;
+  return `${out}xref\n0 5\n0000000000 65535 f \n${at.map(n => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<</Size 5/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
+})();
 test('Windows: a PDF and a picture become a PNG of the asked size; a damaged file is refused', only, async () => {
   const dir = temp(), f = n => path.join(dir, n), size = n => { const { width, height, type } = imageSize(fs.readFileSync(f(n))); return [width, height, type]; };
   try {

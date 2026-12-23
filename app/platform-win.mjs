@@ -63,6 +63,7 @@ export const activateApp = (_app, window) => { if (window) ps('(New-Object -ComO
 
 // Windows' own PDF and picture readers, through the Windows Runtime
 const RASTER = `$ErrorActionPreference='Stop'
+trap { [Console]::Error.WriteLine($_.Exception.GetBaseException().Message + ' (line ' + $_.InvocationInfo.ScriptLineNumber + ')'); exit 1 }
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null=[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
 $null=[Windows.Storage.Streams.InMemoryRandomAccessStream,Windows.Storage.Streams,ContentType=WindowsRuntime]
