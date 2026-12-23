@@ -122,6 +122,7 @@ After each change: run `status`, and if it reports an error, fix it before going
 
 ## Releasing (for other people)
 
+0. Start a new Claude Code session with the Claude Code version of that day and press "Go to Claude" twice: it must bring that window forward, not open another (BUG-019). Claude Code updates itself, so an old session proves nothing.
 1. Bump `VERSION` (and `claude-plugin/.claude-plugin/plugin.json` `version` when the plugin changed: installed plugins only update on a new version).
 2. `./mac/release.sh`: builds `dist/3D Viewainius.app` (self-contained: bundled Node.js, app code, plugin; Apple Silicon) and `dist/3D-Viewainius-<v>.dmg`, and updates `packaging/homebrew/3d-viewainius.rb`.
    **Windows:** run the `windows` workflow on the commit of the release and download its `installer` artifact into `dist/` **after** `mac/release.sh` (which empties that folder): `3D-Viewainius-Setup-<v>.exe` and the same file as `3D-Viewainius-Setup.exe` (fixed name for the website).
