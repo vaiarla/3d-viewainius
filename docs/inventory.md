@@ -45,6 +45,7 @@ and why it does not fit before building another.
 |---|---|
 | Geometry in a model | `kit.js` helpers (box, bb, pipe, run, disc, dome, tex, face, bake) |
 | What an update replaces in older models (told to Claude, once per model) | `UPGRADES` in `app/upgrades.mjs`: add an entry when a new feature makes old model code needless |
+| Which outside engineering tools Claude offers, with licence limits | `claude-plugin/skills/3d-viewainius/tools.md`; when to offer: its `SKILL.md` |
 | Anything a model can call | `ctx` in `stage.js`; documented in `model.d.ts` and the plugin's `SKILL.md` (a test keeps them in step) |
 | A floating panel that collapses, with a one-line summary in its header | `panel(id, title, body, { sum, folded })` in `main.js` |
 | Floating cards the user drags, snaps and stacks (positions remembered) | `createCards(area, dock)` in `cards.js` (dock: a card with a home outside the area, Info); the control cards are built by `buildControls()` in `main.js` |

@@ -123,6 +123,15 @@ Section cuts, exploded views, see-through, edges, hiding and isolating parts, me
 
 **Older models:** the app tells you once per model when an update can replace old code in it. Offer it, wait for the user's yes, save a copy first. `upgrades` lists it again when the user asks to bring a model up to date.
 
+## Offer what the user may not know about
+
+Many users do not know that you can also calculate: airflow, daylight, load, pressure loss, a cutting plan. Free programs do it on their computer, and the app shows the result.
+
+- **The last step of every new model or big change:** ask yourself what a person would want to know before they build or buy this. If a calculation answers it, end your reply with **one** offer in **one** sentence, also when the user asked for a short answer:
+  a room with a window → "I can also check how much daylight the desk gets. Do you want that?"; a long shelf → how far it sags; a heater or server rack → where the warm air goes; boards → a cutting plan.
+- No offer in the middle of the work, for a toy, a decoration or a quick sketch, or in a project where the user said no to one before.
+- Before you offer or run one, read [tools.md](tools.md) beside this file: which tool fits, its licence limits, how to install, check and show it. Always tell the user the limits; install only after a yes.
+
 ## Imports
 
 The tab a file is dropped on decides where it goes: Preview = into the open project, Library = a new library item (models only), Projects = a new project. The `import` tool takes the same choice as `to`. In a new item or project the file is already shown; in a project that has a model it only shows in the Elements list: place it where the user wants it.

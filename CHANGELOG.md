@@ -3,6 +3,10 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.27 — 2026-12-23
+- **Claude tells you what else it can do with your model.** When a model is done, it may offer one check, for example the daylight in a flat, the light of a real lamp (from the manufacturer's IES file), the sag of a shelf or the airflow around a heater. It uses free programs on your computer and shows the result in the app.
+- It tells you the limits of each program's licence, and installs nothing without your yes. The choice is yours.
+
 ## 0.2.26 — 2026-12-23
 - **"Go to Claude" finds your open Claude Code again.** Since Claude Code 2.1.357 it opened a new Terminal window with each click, and the light on the button went out.
 

@@ -98,6 +98,9 @@ test('the plugin folder meets the directory rules that block a submission', () =
   for (const a of m.mcpServers.viewainius.args) assert.ok(fs.existsSync(a.replace('${CLAUDE_PLUGIN_ROOT}', plugin)), a);
   assert.ok(read('README.md').split(/\s+/).length > 40);
   assert.equal(read('LICENSE'), fs.readFileSync(path.join(root, 'LICENSE'), 'utf8'), 'the same licence as the app');
+  const tools = read('skills', '3d-viewainius', 'tools.md'), rows = tools.split('\n').filter(l => /^\| (a|the|furniture)\b/.test(l));   // the list of outside tools: linked, and no row without a licence
+  assert.match(read('skills', '3d-viewainius', 'SKILL.md'), /\]\(tools\.md\)/); assert.ok(rows.length > 10);
+  for (const r of rows) { const c = r.split('|').map(x => x.trim()); assert.equal(c.length, 7, r.slice(0, 60)); assert.match(c[3], /https:\/\//); assert.ok(c[4] && c[5], r.slice(0, 60)); }
   const head = read('skills', '3d-viewainius', 'SKILL.md').match(/^---\n([\s\S]*?)\n---/)[1];
   for (const l of head.split('\n')) assert.ok(!/: /.test(l.replace(/^[\w-]+: /, '')), `a second ": " breaks the header for a strict YAML reader: ${l.slice(0, 60)}`);
 });
