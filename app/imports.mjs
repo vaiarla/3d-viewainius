@@ -45,7 +45,7 @@ const PICTURE_ASSUMED_WIDTH_M = 10;  // a picture carries no scale: shown this w
 const ACCEPTS = Object.keys(KIND);
 const slug = s => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'import';
 const run = (cmd, args, opts = {}) => new Promise((ok, no) => {
-  const c = spawn(cmd, args, opts); let out = '', err = '';
+  const c = spawn(cmd, args, { windowsHide: true, ...opts }); let out = '', err = '';
   c.stdout.on('data', d => out += d); c.stderr.on('data', d => err += d);
   c.on('close', code => code === 0 ? ok(out) : no(new Error((err || out).trim().split('\n').slice(-3).join(' ') || `exit ${code}`)));
 });

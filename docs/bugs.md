@@ -112,3 +112,12 @@ Status: OPEN · Severity: medium · Found: 2026-12-23 (building the Windows vers
 - **Symptom:** start Claude Code on Windows with the app closed, open the app later: the viewainius tools are missing until `/mcp` reconnects or Claude Code restarts. Not yet checked on a real Windows PC.
 - **Cause:** the Windows copy of the plugin (`windows/plugin/make.mjs`) names the app's address directly. The Mac's `mcp/bridge.sh` needs `sh`, which Windows does not have.
 - **Idea:** let the installed app's own program run a small bridge in Node.js; its path is known when the app installs the plugin.
+
+## BUG-017 — Windows: smaller faults from the code review of pull request #20
+Status: OPEN · Severity: low · Found: 2026-12-23 (code review; from reading the code, not seen on a PC yet)
+- **Saving a view rebuilds the open model**, which clears a measurement: the watcher's ignore pattern in `useWorkspace()` (`app/server.mjs`) looks for `/`, Windows gives `\`. Convert first, then test.
+- **"Go to Claude" does not restore a minimized terminal** but says it worked: `activateApp()` in `app/platform-win.mjs` only moves the focus.
+- **A picture of a minimized app window** can be empty or time out: `windows/main.cjs` does not check `capturePage()`.
+- **"Update" can appear for a release without a Windows installer**: `updateState()` compares only versions. Matters once a Windows version is public.
+- **A finished SketchUp report can be called failed** when SketchUp still holds the temporary copy: `skpReport()` in `app/imports.mjs` deletes it at once.
+- **Why open:** none loses work or stops a main function. The test on the owner's PC decides the order.

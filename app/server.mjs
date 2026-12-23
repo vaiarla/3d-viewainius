@@ -18,7 +18,7 @@ let lastClaude = null;          // when Claude Code last used the tools (shown i
 const MARKET = path.dirname(APP);   // holds .claude-plugin/marketplace.json (the repo, or Contents/Resources in the app)
 const claudeBin = () => findTool('claude');
 const RUN_MS = 10 * 60e3;   // long enough for Homebrew to download an update
-const runOut = (cmd, args) => new Promise(ok => execFile(cmd, args, { timeout: RUN_MS, maxBuffer: 1 << 22 }, (e, so, se) => ok({ ok: !e, out: (so + se).trim() })));
+const runOut = (cmd, args) => new Promise(ok => execFile(cmd, args, { windowsHide: true, timeout: RUN_MS, maxBuffer: 1 << 22 }, (e, so, se) => ok({ ok: !e, out: (so + se).trim() })));
 let pluginCache = { at: 0, on: false };
 async function pluginInstalled() {
   if (Date.now() - pluginCache.at < 20000) return pluginCache.on;
@@ -81,7 +81,7 @@ async function doUpdate() {
 }
 
 // a Claude session belongs to this workspace when it runs inside it, or in the folder that holds it
-const forThisWorkspace = cwd => !!cwd && (inDir(cwd, WS) || path.dirname(WS) === path.resolve(cwd));
+const forThisWorkspace = cwd => !!cwd && (inDir(cwd, WS) || path.relative(path.dirname(WS), cwd) === '');
 
 // ---------- what Claude Code is doing: told by the plugin's hooks, for sessions in this workspace only ----------
 const claudeBySession = new Map();   // session id -> { state: idle | working | waiting | error, model, error, at, full }
@@ -182,7 +182,13 @@ function useWorkspace(ws) {
     changed.add(f.split(path.sep).join('/'));
     clearTimeout(timer); timer = setTimeout(() => { send({ type: 'change', paths: [...changed] }); changed = new Set(); }, 120);
   });
+  // Windows reports a deleted folder or an unplugged disk as an error, which would end the server: wait until the folder is back
+  wsWatch.on('error', e => { console.error(`workspace ${ws}: ${e.message}`); if (WS === ws) lostWorkspace(ws); });
   send({ type: 'workspace', path: WS });
+}
+function lostWorkspace(ws) {
+  wsWatch?.close();
+  const t = setInterval(() => { if (WS !== ws) return clearInterval(t); if (!fs.existsSync(ws)) return; clearInterval(t); try { useWorkspace(ws); } catch (e) { console.error(e.message); lostWorkspace(ws); } }, 3000); t.unref();
 }
 try { useWorkspace(workspace()); }   // an unplugged disk or unreadable folder must not stop the app: fall back, the setup panel can fix it
 catch (e) { console.error(`workspace ${workspace()} unusable (${e.message}); using ${DEFAULT_WS}`); useWorkspace(DEFAULT_WS); }
@@ -248,7 +254,8 @@ http.createServer(async (req, res) => {
   try {
     if (p === '/mcp') return mcp(req, res, req.method === 'POST' ? await body(req) : Buffer.alloc(0));
     if (p === '/api/claude/front' && req.method === 'POST') {   // bring the terminal of the Claude session that works in this workspace to the front
-      const here = (await claudeSessions()).filter(s => s.cwd === null || forThisWorkspace(s.cwd)), s = here.find(s => s.app);
+      const ours = new Set([...claudeBySession.values()].map(s => s.pid));   // Windows does not tell a session's folder: there, only the sessions the hooks named count
+      const here = (await claudeSessions()).filter(s => s.cwd === null ? ours.has(Number(s.pid)) : forThisWorkspace(s.cwd)), s = here.find(s => s.app);
       if (s) activateApp(s.app, s.window);
       return json(res, 200, { ok: !!s, app: s ? path.basename(s.app).replace(/\.(app|exe)$/i, '') : null, running: here.length > 0 });   // running without ok: a session whose window could not be found (tmux, ssh)
     }

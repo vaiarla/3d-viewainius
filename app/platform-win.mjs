@@ -48,10 +48,16 @@ const ps = (script, vars = {}, timeout = 60000) => new Promise((ok, no) => execF
 export async function claudeSessions() {
   const list = JSON.parse(await ps(`[Console]::OutputEncoding=[Text.Encoding]::UTF8
 $w=@{}; Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $w[[int]$_.Id]=1 }
-ConvertTo-Json -Compress @(Get-CimInstance Win32_Process | ForEach-Object { ,@([int]$_.ProcessId,[int]$_.ParentProcessId,$_.Name,$_.ExecutablePath,[bool]$w[[int]$_.ProcessId]) })`).catch(() => '[]'));
+ConvertTo-Json -Compress @(Get-CimInstance Win32_Process | ForEach-Object { ,@([int]$_.ProcessId,[int]$_.ParentProcessId,$_.Name,$_.ExecutablePath,[bool]$w[[int]$_.ProcessId],($_.CommandLine -match ' --type=')) })`).catch(() => '[]'));
+  return claudeCodeIn(list);
+}
+/** From [pid, parent, name, file, has a window, is a helper process of a desktop app] of every program: the Claude Code ones. */
+export function claudeCodeIn(list) {
   const by = new Map(list.map(([pid, parent, name, file, window]) => [pid, { parent, name, file, window }])), found = [];
+  // the Claude desktop app is a claude.exe too: its program is the one that also runs helpers (--type=renderer and the like)
+  const desktop = new Set(list.filter(p => p[5]).map(p => p[3]));
   for (const [pid, p] of by) {
-    if (!/^claude\.exe$/i.test(p.name) || p.window) continue;   // with a window it is the Claude desktop app, not Claude Code
+    if (!/^claude\.exe$/i.test(p.name) || p.window || desktop.has(p.file)) continue;
     let app = null, window = null;
     for (let q = by.get(p.parent), id = p.parent, i = 0; q && i < 12 && !app; i++) { if (q.window && !/^explorer\.exe$/i.test(q.name)) { app = q.file || q.name; window = id; } id = q.parent; q = by.get(id); }
     found.push({ pid: String(pid), cwd: null, app, window });

@@ -20,7 +20,7 @@ export async function importPlan(src, outDir, { log = console.log } = {}) {
     if (!tool) throw new Error('DWG needs the LibreDWG plugin (dwg2dxf). Install it from Plugins, or save the drawing as DXF.');
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'viewainius-dwg-')); dxfPath = path.join(tmp, 'plan.dxf');
     log('converting DWG -> DXF with LibreDWG');
-    try { execFileSync(tool, ['-y', '-o', dxfPath, src], { stdio: 'pipe', maxBuffer: 1 << 26 }); }
+    try { execFileSync(tool, ['-y', '-o', dxfPath, src], { stdio: 'pipe', maxBuffer: 1 << 26, windowsHide: true }); }
     catch (e) { if (!fs.existsSync(dxfPath)) throw new Error('LibreDWG could not read this DWG. Convert it to DXF with the free ODA File Converter (opendesign.com) and drop the DXF, or print it to PDF and drop the PDF. Details: ' + String(e.stderr || e.message).split('\n').filter(Boolean).slice(-2).join(' '), { cause: e }); }
   }
   log('reading DXF');

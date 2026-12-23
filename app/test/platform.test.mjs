@@ -1,7 +1,7 @@
 // One file per system with what differs between them, and the Windows copy of the Claude Code plugin.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,7 +18,7 @@ const only = { skip: !onWindows && 'needs Windows (runs on GitHub, .github/workf
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'viewainius-platform-'));
 
 test('both systems offer the same functions, and the server gets all of them', () => {
-  assert.deepEqual(Object.keys(win).sort(), Object.keys(mac).sort());
+  assert.deepEqual(Object.keys(win).filter(k => k !== 'claudeCodeIn').sort(), Object.keys(mac).sort());   // claudeCodeIn: a step inside claudeSessions(), apart for the test below
   assert.deepEqual(Object.keys(picked).sort(), Object.keys(mac).sort());
   assert.equal(picked.INSTALLER_EXT, onWindows ? '.exe' : '.dmg');
 });
@@ -71,4 +71,22 @@ test('Windows: finds programs, sees what runs, keeps system folders safe', only,
   assert.ok(Array.isArray(await win.claudeSessions()));
   for (const d of ['C:\\', os.homedir(), path.dirname(os.homedir()), 'C:\\Windows\\Temp', 'D:\\']) assert.equal(win.isSystemFolder(d), true, d);
   for (const d of [path.join(os.homedir(), 'Documents', '3D Viewainius'), 'D:\\models']) assert.equal(win.isSystemFolder(d), false, d);
+});
+test('Windows: the Claude desktop app and its helpers are not taken for Claude Code', () => {
+  const desk = 'C:\\App\\claude.exe', code = 'C:\\Users\\me\\.local\\bin\\claude.exe', term = 'C:\\WindowsTerminal.exe';
+  const list = [[1, 0, 'explorer.exe', 'C:\\Windows\\explorer.exe', true, false], [10, 1, 'claude.exe', desk, false, false], [11, 10, 'claude.exe', desk, false, true],
+    [20, 1, 'WindowsTerminal.exe', term, true, false], [21, 20, 'powershell.exe', 'p', false, false], [22, 21, 'claude.exe', code, false, false], [23, 22, 'claude.exe', code, false, false]];
+  assert.deepEqual(win.claudeCodeIn(list).map(s => [s.pid, s.app, s.window]), [['22', term, 20], ['23', term, 20]]);
+});
+test('a workspace folder that disappears does not end the server, and it is followed again when it is back', async () => {
+  const dir = temp(), ws = path.join(dir, 'ws'), port = 17741, info = () => fetch(`http://127.0.0.1:${port}/api/list`).then(r => r.json());
+  const srv = spawn(process.execPath, [path.join(root, 'app/server.mjs')], { env: { ...process.env, VIEWER_PORT: String(port), VIEWAINIUS_WORKSPACE: ws, VIEWAINIUS_RELEASES_API: 'http://127.0.0.1:9/' }, stdio: 'ignore' });
+  try {
+    for (let i = 0; i < 80; i++) { try { await info(); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
+    assert.ok((await info()).items.length);
+    fs.rmSync(ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); await new Promise(r => setTimeout(r, 1000));
+    assert.equal((await info()).items.length, 0); assert.equal(srv.exitCode, null);
+    fs.mkdirSync(ws, { recursive: true });
+    if (onWindows) { for (let i = 0; i < 80 && !(await info()).items.length; i++) await new Promise(r => setTimeout(r, 100)); assert.ok((await info()).items.length); }
+  } finally { const gone = new Promise(r => srv.on('exit', r)); srv.kill(); await gone; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 });
