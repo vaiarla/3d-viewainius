@@ -14,18 +14,19 @@
 
 <p align="center">
   <a href="https://github.com/vaiarla/3d-viewainius/releases"><img alt="Download for Mac" src="https://img.shields.io/badge/Download_for_Mac-C1440E?style=for-the-badge&logo=apple&logoColor=F6EBD3"></a>
+  <a href="https://github.com/vaiarla/3d-viewainius/releases/latest/download/3D-Viewainius-Setup.exe"><img alt="Windows (beta)" src="https://img.shields.io/badge/Windows_(beta)-7A2E1A?style=for-the-badge"></a>
   <a href="https://buymeacoffee.com/printainius"><img alt="Feed the dev" src="https://img.shields.io/badge/Feed_the_dev-F2A541?style=for-the-badge&logo=buymeacoffee&logoColor=1E140D"></a>
 </p>
 
 <p align="center">
-  <sub>macOS 13 or later · Apple Silicon · free · GPL-3.0 · your bad ideas stay on your Mac</sub>
+  <sub>macOS 13 or later on Apple Silicon · Windows 10 and 11 (beta) · free · GPL-3.0 · your bad ideas stay on your computer</sub>
 </p>
 
 <p align="center">
   <img src="docs/img/app.png" width="860" alt="The app showing the sample apartment with room labels, view controls and an info panel">
 </p>
 
-A Mac app that shows the 3D model [Claude Code](https://claude.com/claude-code) is editing and reloads it the moment it saves.
+An app that shows the 3D model [Claude Code](https://claude.com/claude-code) is editing and reloads it the moment it saves.
 Built for wannabe designers with a picture in their head and a vocabulary of "that thing, but bigger".
 Point at the wrong bit with your clumsy mammal mouse, and Claude gets the exact line of code.
 
@@ -52,7 +53,31 @@ No promises, only features.
 | **Drop your CAD** | DWG, DXF, STEP, SketchUp and GLB files, straight onto the window. A plan becomes a flat carpet under the model. Drop a DWG, lose an afternoon less. |
 | **A library of parts** | Real sizes from datasheets. Claude places them by name. |
 | **A Claude Code plugin** | One click installs the tools and the model rules. Claude takes its own screenshots and checks its own work, which is more than can be said for most of us. |
-| **Stays on your Mac** | No cloud, no account, no tracking. |
+| **Stays on your computer** | No cloud, no account, no tracking. |
+
+## It started as a dog house
+
+Claude Code can run other programs on your computer. If the result has a shape, it can go in the window.
+
+<p align="center">
+  <img src="docs/img/dog-house-air.jpg" width="860" alt="A see-through dog house in the app. Colours show warm air inside and cold air at the doorway, and small arrows follow the airflow.">
+</p>
+
+The first request was "build a simple dog house". The second was to simulate it with a 500 W heater inside, at −10 °C outside.
+Claude installed [OpenFOAM](https://www.openfoam.com/), a free airflow simulator, ran it on the same Mac and drew the result into the model:
++12 °C on average, +5 °C on the floor where the dog lies, and 338 of the 500 W straight out of the doorway.
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><a href="docs/img/dog-house-side.jpg"><img src="docs/img/dog-house-side.jpg" alt="Side view with a lengthwise temperature slice"></a><br><b>From the side.</b> Warm air leaves at the top of the doorway, cold air slides in below.</td>
+    <td width="33%" valign="top"><a href="docs/img/dog-house-cross.jpg"><img src="docs/img/dog-house-cross.jpg" alt="Front view with a crosswise temperature slice"></a><br><b>Crosswise.</b> The red spot is the jet of the heater.</td>
+    <td width="33%" valign="top"><a href="docs/img/dog-house-level.jpg"><img src="docs/img/dog-house-level.jpg" alt="View from above with a level temperature slice near the floor"></a><br><b>Just above the floor.</b> Warm in front of the heater, cold on the other side. Choose your spot, dog.</td>
+  </tr>
+</table>
+
+Choose the slice and move it with a slider: Claude added those controls too.
+
+OpenFOAM did the maths; the app is only the window. It is a demo, not engineering advice. The dog is imaginary.
 
 ## The meatbag-to-machine translator
 
@@ -70,13 +95,15 @@ Units are metres. Feelings are not rendered.
 
 Claude Code is the brain; bring your own subscription.
 
-**What you need:** a Mac with Apple Silicon (M1 or newer) on macOS 13 or later, and [Claude Code](https://code.claude.com/docs/en/setup) with a paid Claude plan (Pro or Max) or pay-as-you-go API credits. The free Claude plan does not include Claude Code. Claude Code is the tool that runs in the Terminal, not the Claude desktop app; if you don't have it, the app's "Claude" button installs it for you. Without it the app still opens, and sits there looking at you.
+**What you need:** a Mac with Apple Silicon (M1 or newer) on macOS 13 or later, or a PC with Windows 10 or 11 (beta). Also [Claude Code](https://code.claude.com/docs/en/setup) with a paid Claude plan (Pro or Max) or pay-as-you-go API credits. The free Claude plan does not include Claude Code. Claude Code is the tool that runs in the Terminal, not the Claude desktop app; if you don't have it, the app's "Claude" button installs it for you. Without it the app still opens, and sits there looking at you.
 
 1. **Download the .dmg** from the [releases page](https://github.com/vaiarla/3d-viewainius/releases) and drag the app into Applications.
 2. **Let macOS flinch once.** The app is not notarized by Apple yet. If macOS blocks the first launch, open System Settings › Privacy & Security and click **Open Anyway**.
 3. **Click "Claude" in the app.** It installs the Claude Code plugin and lets you pick a workspace folder. Then start Claude Code in that folder and describe something, badly.
 
-Or with Homebrew:
+**On Windows (beta):** download [3D-Viewainius-Setup.exe](https://github.com/vaiarla/3d-viewainius/releases/latest/download/3D-Viewainius-Setup.exe) and open it. Windows warns once, because the app is not signed: click **More info**, then **Run anyway**. Then step 3 above.
+
+Or with Homebrew (Mac):
 
 ```sh
 brew install --cask vaiarla/tap/3d-viewainius
@@ -90,7 +117,7 @@ Homebrew asks once whether to trust the tap: answer `y`.
 
 Very little, and here is all of it:
 
-- It runs a small server on your own Mac (`127.0.0.1:7733`) that only your Mac can reach. Other websites are refused.
+- It runs a small server on your own computer (`127.0.0.1:7733`) that only your computer can reach. Other websites are refused.
 - About twice a day it asks GitHub which version is newest. Nothing about you or your models is sent. A firewall will show this as "node is connecting to api.github.com"; blocking it only hides the update notice.
 - Your models live in `Documents/3D Viewainius` unless you pick another folder. macOS may ask whether your terminal can access Documents: Claude Code needs a yes to edit them.
 - Readers for closed formats (DWG, for example) are separate tools with their own licences. The Plugins panel shows the terms before installing anything.
