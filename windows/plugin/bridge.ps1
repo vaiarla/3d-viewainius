@@ -14,6 +14,7 @@ $out = [Console]::OpenStandardOutput()
 [System.Net.ServicePointManager]::Expect100Continue = $false
 $handler = New-Object System.Net.Http.HttpClientHandler; $handler.UseProxy = $false
 $http = New-Object System.Net.Http.HttpClient $handler
+$http.DefaultRequestHeaders.ConnectionClose = $true   # a new connection for each call: a kept one can be closed by the app just as a call goes out
 $http.Timeout = [TimeSpan]::FromMinutes(10)   # "open" waits for a build, and an import can take minutes
 
 function Say([string]$text) { $b = $utf8.GetBytes($text + "`n"); $out.Write($b, 0, $b.Length); $out.Flush() }

@@ -115,6 +115,8 @@ test('after an update of the app, the plugin it installed follows; one the user 
     works = true; asked.length = 0; assert.equal(await refresh(go('2')), true, 'a failed refresh is done again at the next start');
     assert.deepEqual(asked, ['list --json', 'marketplace update viewainius', 'update 3d-viewainius@viewainius']); assert.ok(!fs.existsSync(old));
     assert.ok(fs.existsSync(path.join(marketCopy(dir), 'claude-plugin', '.claude-plugin', 'plugin.json')));
-    installed = false; asked.length = 0; assert.equal(await refresh(go('3')), false); assert.deepEqual(asked, ['list --json']);
+    fs.renameSync(marketCopy(dir), `${marketCopy(dir)}-old`); assert.equal(await refresh(go('2')), false); assert.ok(fs.existsSync(marketCopy(dir)), 'a swap that was cut short is put back');
+    const real = works; works = false; assert.equal((await connect(go('3'))).ok, false); works = real; assert.equal(await refresh(go('3')), true, 'a failed Reinstall is not marked as done');
+    installed = false; asked.length = 0; assert.equal(await refresh(go('4')), false); assert.deepEqual(asked, ['list --json']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

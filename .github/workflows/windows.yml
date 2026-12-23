@@ -41,8 +41,11 @@ jobs:
           sleep 5; curl -s "$A/open?path=projects/sample-apartment"; sleep 3
           ok || { echo "the model did not build"; cat pictures/status.json "$APPDATA/3D Viewainius/server.log"; }
           curl -s -m 20 "$A/window"; curl -s -m 20 "$A/screenshot"
-          cp "$RUNNER_TEMP"/ws/.viewer/*.png pictures/; ls -l pictures dist/*.exe
-          grep -q '"state": *"ok"' pictures/status.json && test -s pictures/window.png
+          cp "$RUNNER_TEMP"/ws/.viewer/*.png pictures/; rm "$RUNNER_TEMP"/ws/.viewer/window.png
+          powershell -NoProfile -Command '$w=Add-Type -PassThru -Name W -Namespace V -MemberDefinition "[DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int how);"; Get-Process "3D Viewainius" | Where-Object MainWindowHandle -ne 0 | ForEach-Object { $w::ShowWindow($_.MainWindowHandle, 6) }'
+          sleep 1; curl -s -m 20 "$A/window" & curl -s -m 20 "$A/window"; wait %2; cp "$RUNNER_TEMP"/ws/.viewer/window.png pictures/window-minimized.png
+          ls -l pictures dist/*.exe
+          grep -q '"state": *"ok"' pictures/status.json && test -s pictures/window.png && test -s pictures/window-minimized.png
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: pictures, path: pictures, if-no-files-found: ignore }

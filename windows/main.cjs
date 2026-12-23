@@ -38,20 +38,24 @@ function open() {
   win.webContents.on('will-navigate', (e, url) => { if (!ours(url)) { e.preventDefault(); outside(url); } });
   startAndLoad();
 }
+// a picture of the whole window, for the server to save in the workspace's .viewer folder. One at a time: each may show and hide a minimized window.
+let photos = Promise.resolve();
+async function photo(w, id) {
+  if (!w || w.isDestroyed()) return;
+  const hidden = w.isMinimized();   // a minimized window has no picture: show it for a moment, without taking the keyboard
+  if (hidden) { w.showInactive(); await new Promise(r => setTimeout(r, 500)); }
+  if (w.isDestroyed()) return;
+  const png = await w.webContents.capturePage().then(i => i.toPNG(), () => Buffer.alloc(0));
+  if (hidden && !w.isDestroyed()) w.minimize();
+  if (png.length) await fetch(`${URL_}api/window-done?id=${encodeURIComponent(id)}`, { method: 'POST', body: png });   // none: the server answers with an error
+}
 ipcMain.on('native', async (e, msg) => {
   if (!win || e.sender !== win.webContents || !ours(e.senderFrame?.url) || !msg) return;
   if (msg.cmd === 'chooseFolder') {
     const r = await dialog.showOpenDialog(win, { title: 'Pick or create the folder for your library and projects', buttonLabel: 'Use as workspace', properties: ['openDirectory', 'createDirectory'] });
     if (!r.canceled && r.filePaths[0]) win.webContents.send('folder', r.filePaths[0]);
   }
-  if (msg.cmd === 'snapshot' && typeof msg.id === 'string') {   // the server saves it in the workspace's .viewer folder
-    const hidden = win.isMinimized();   // a minimized window has no picture: show it for a moment, without taking the keyboard
-    if (hidden) { win.showInactive(); await new Promise(r => setTimeout(r, 500)); }
-    const png = await win.webContents.capturePage().then(i => i.toPNG(), () => Buffer.alloc(0));
-    if (hidden) win.minimize();
-    if (!png.length) return;   // the server answers with an error when no picture comes
-    fetch(`${URL_}api/window-done?id=${encodeURIComponent(msg.id)}`, { method: 'POST', body: png }).catch(() => {});
-  }
+  if (msg.cmd === 'snapshot' && typeof msg.id === 'string') photos = photos.then(() => photo(win, msg.id)).catch(e => console.error(`picture: ${e.message}`));
 });
 
 if (!app.requestSingleInstanceLock()) app.quit();
