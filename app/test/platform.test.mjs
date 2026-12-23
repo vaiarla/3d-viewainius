@@ -33,7 +33,7 @@ test('the Windows plugin needs no sh: every hook and the connection have a Power
     assert.equal(hooks.filter(h => h.args.at(-1) === 'hook').length, 1);
     const tools = JSON.parse(read('.claude-plugin/plugin.json')).mcpServers.viewainius; assert.equal(tools.command, 'powershell.exe');
     assert.ok(fs.existsSync(tools.args.at(-1).replace('${CLAUDE_PLUGIN_ROOT}', dir))); for (const f of ['initialize.json', 'tools.json']) assert.ok(fs.existsSync(path.join(dir, 'mcp', f)));
-    assert.ok(fs.existsSync(path.join(dir, 'skills/3d-viewainius/SKILL.md'))); assert.ok(!fs.existsSync(path.join(dir, 'mcp', 'bridge.sh')));
+    for (const f of ['SKILL.md', 'tools.md']) assert.ok(fs.existsSync(path.join(dir, 'skills/3d-viewainius', f))); assert.ok(!fs.existsSync(path.join(dir, 'mcp', 'bridge.sh')));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
