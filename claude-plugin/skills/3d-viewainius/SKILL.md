@@ -1,6 +1,6 @@
 ---
 name: 3d-viewainius
-description: Use when creating or editing 3D models for the 3D Viewainius app (model.js files in a 3D Viewainius workspace: library items or projects), when placing equipment on an imported floor plan, or when the user refers to something they selected, drew or dropped in the viewer.
+description: Use when creating or editing 3D models for the 3D Viewainius app (model.js files in a 3D Viewainius workspace, as library items or projects), when placing equipment on an imported floor plan, or when the user refers to something they selected, drew or dropped in the viewer.
 ---
 
 # 3D Viewainius: live 3D sketching
@@ -31,7 +31,7 @@ If the app misbehaves or lacks a feature, tell the user and do not patch it; an 
 2. `status`: if it reports an error, fix it (it gives file:line) before anything else. A failed build leaves the last good model on screen, so a picture alone does not prove the change worked.
 3. `screenshot` (optionally a named view) and look at it. `window` shows the whole app, panels included.
 
-If the tools are missing, the app is not running: ask the user to open 3D Viewainius, then run `/mcp` to reconnect.
+If the tools are missing or say that the app does not answer, the app is not running: ask the user to open 3D Viewainius, then run `/mcp` to reconnect.
 
 ## What the user points at
 
