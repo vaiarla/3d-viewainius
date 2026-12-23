@@ -15,7 +15,7 @@ export function plainCopy(THREE, root) {
     for (const k in c) if (c[k]?.isTexture && !hasImage(c[k])) { c[k] = null; left.add(`a picture on ${m.name || 'a material'} that is not loaded`); }
     mats.set(key, c); return c;
   };
-  const drawn = m => !!m && m.visible !== false && !m.isShaderMaterial;
+  const drawn = m => !!m && m.visible !== false && m.colorWrite !== false && !m.isShaderMaterial;   // colorWrite off: an unseen helper that only throws a shadow
   // the same corners, without what the app does not draw: unused vertex colours, faces of a material that is left out
   const geometry = (o, list) => {
     const g = o.geometry, posed = o.isSkinnedMesh || o.morphTargetInfluences?.some(v => v), paint = g.attributes.color && !list.some(m => drawn(m) && m.vertexColors), some = Array.isArray(o.material) && !list.every(drawn);

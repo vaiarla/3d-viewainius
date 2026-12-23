@@ -555,7 +555,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
   requestAnimationFrame(tick);
 
   return { setMove, flip, resetMoves, move: key => model?.moves.find(m => m.key === key), handles: { get symbols() { return handles.symbols; }, set symbols(v) { handles.symbols = v; dirty = true; }, state(key, busy) { handles.state(key, busy); dirty = true; } },
-    load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, look, setApart, setPose, boxOf, boxNow, setShown, flyTo, setCut, setSee(on) { look.setSee(on); dirty = true; }, setEdges(on) { look.setEdges(on); dirty = true; }, setGrid(on) { gridOn = on; if (grid) grid.visible = on; dirty = true; }, get gridOn() { return gridOn; }, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
+    load, goView, fly, lookFrom, zoomToBox, snapPoint, showMeasure, nav, look, setApart, setPose, boxOf, boxNow, setShown, flyTo, setCut, setSee(on) { look.setSee(on); dirty = true; }, setGhost(on) { look.setGhost(on); dirty = true; }, setEdges(on) { look.setEdges(on); dirty = true; }, setGrid(on) { gridOn = on; if (grid) grid.visible = on; dirty = true; }, get gridOn() { return gridOn; }, getCamera, setCamera, setLayer, setLabels, setControl, setLang, tr, pick, mark, clearSelection, snapshot, snapshotView, picture, report,
     get model() { return model; }, get labelsOn() { return labelsOn; }, get lang() { return lang; },
     set onChanged(f) { hooks.changed = f; }, set onFlown(f) { hooks.flown = f; }, set onApart(f) { hooks.apart = f; }, set onMoved(f) { hooks.moved = f; }, set onFrameError(f) { hooks.frameError = f; },
     enableControls(on) { ctl.enabled = on; }, THREE, scene, camera: cam, controls: ctl, renderer: R };

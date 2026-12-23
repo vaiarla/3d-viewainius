@@ -5,6 +5,7 @@ Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
 ## 0.2.28 — 2026-12-23
 - **Realistic pictures.** Ask Claude for a realistic picture of your room or house: it can now use Blender, which is free, and offers it when a model is done. Nothing is installed without your yes.
+- **A section cut without the ghost.** Section has a new checkbox, "Show the cut-off part". The app remembers your choice.
 - **Take a model with you.** Ask Claude to save the open model as a GLB file, and open it in Blender or another 3D program.
 
 ## 0.2.27 — 2026-12-23

@@ -11,7 +11,8 @@ test('a saved model holds what is shown, and nothing that is only for the screen
   const root = new THREE.Group(), off = new THREE.Group(), dims = new THREE.Group(), plan = new THREE.Group(); off.visible = false; dims.name = 'dims'; plan.userData.underlay = 'plan.dxf';
   off.add(box(grey())); dims.add(box(grey())); plan.add(box(grey())); const fill = box(grey()); fill.layers.set(3);
   const own = box(new THREE.ShaderMaterial()); own.name = 'flow'; const line = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial());
-  root.add(off, dims, plan, fill, own, line, box(grey(), 7));
+  const lid = box(new THREE.MeshBasicMaterial({ colorWrite: false }), 9);   // unseen, only throws a shadow
+  root.add(off, dims, plan, fill, own, line, lid, box(grey(), 7));
   const { copy, left } = plainCopy(THREE, root);
   assert.deepEqual(copy.children.map(c => c.matrix.elements[12]), [7]); assert.deepEqual(left, ['flow (it has a shader of its own)']);
 });
