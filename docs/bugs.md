@@ -129,3 +129,18 @@ Status: FIXED 2026-12-23 · Severity: low · Found: 2026-12-23 (a picture for th
 - **Symptom:** "700 × 900 mm" stood on four lines when another row had a long name such as "Heat lost through the doorway".
 - **Cause:** the column of the names took all the width it wanted (`#info dl` in `app/viewer/index.html`).
 - **Fix:** the names get at most 55 % of the width and break instead. No test: checked in a picture.
+
+## BUG-019 — "Go to Claude" opens a new Terminal window with each click
+Status: FIXED 2026-12-23 · Severity: high · Found: 2026-12-23 (owner, on 0.2.21; 0.2.25 has it too)
+- **Symptom:** Mac, Claude Code 2.1.357: each click starts another Claude Code, and the status on the button goes back to "none" within 20 seconds while a session runs.
+- **Cause:** `claudeSessions()` knew Claude Code only by the name of its program file, `claude`. From 2.1.357 on that file is called after its version (`versions/2.1.357`). The button and the cleanup of ended sessions both use this list.
+- **Fix:** `claudeCodeIn()` in `app/platform-mac.mjs` goes by the file name or by the command, and counts the processes that the plugin's hooks named whatever they are called.
+- **Left open:** without the plugin, a future change of both names would bring it back. Windows still goes by `claude.exe` only; 2.1.357 is not checked there.
+- **Test:** the two `Mac: …` tests on Claude Code in `app/test/platform.test.mjs`.
+
+## BUG-020 — "Go to Claude" can still start a second Claude Code in two rare cases
+Status: OPEN · Severity: medium on Windows, low on Mac · Found: 2026-12-23 (code review of pull request #23; from reading the code, not seen)
+- **Windows, session unknown:** Windows does not tell in which folder a session works, so only sessions that the plugin's hooks reported count, and that list is empty after a restart of the app. An idle Claude Code is then "not running" until its next message. Without the plugin this is so on every click.
+- **The list of processes fails** (PowerShell or `ps` gives an error or takes too long): `claudeSessions()` returns an empty list, which reads as "none runs". The status goes out and a click starts a new session.
+- **Why open:** both are older than BUG-019 and rare for a user with the plugin. The first needs a decision: when Claude Code runs in an unknown folder, say so or start a new one?
+- **Direction:** let a failed list be an error and skip that round; a separate answer "running, folder unknown" for the button.

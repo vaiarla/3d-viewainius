@@ -30,10 +30,26 @@ export const isRunning = name => new Promise(ok => execFile('/usr/bin/pgrep', ['
 export const launchApp = (app, { env = {}, args = [] } = {}) => new Promise((ok, no) =>
   execFile('/usr/bin/open', ['-g', '-a', app, ...Object.entries(env).flatMap(([k, v]) => ['--env', `${k}=${v}`]), '--args', ...args], e => e ? no(e) : ok()));
 const sh = (cmd, args) => new Promise(ok => execFile(cmd, args, (e, out) => ok(e ? '' : String(out).trim())));
-/** Running Claude Code sessions: the folder each works in (null when the system does not tell) and the terminal application it runs inside. */
-export async function claudeSessions() {
+/**
+ * The Claude Code processes among all: from two `ps` lists, "pid file-name" and "pid seconds-it-runs command" (elapsed as [[dd-]hh:]mm:ss).
+ * Known by the name of the program file or by the command that started it: from 2.1.357 on the file is called after its version (BUG-019).
+ * known: [{ pid, at }] that the plugin's hooks named: these count whatever they are called now, as long as the process already
+ * ran when it was heard from (at), so not when the system gave the id to another program since.
+ */
+export function claudeCodeIn(names, commands, known = [], now = Date.now()) {
+  const rows = t => t.split('\n').map(l => /^\s*(\d+)\s+(.*?)\s*$/.exec(l)).filter(Boolean), found = new Set(rows(names).filter(r => r[2] === 'claude').map(r => r[1]));
+  const heard = new Map(known.map(k => [String(k.pid), k.at]));
+  for (const [, pid, rest] of rows(commands)) {
+    const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(.*)$/.exec(rest); if (!m) continue;
+    const started = now - 1000 * (((+(m[1] || 0) * 24 + +(m[2] || 0)) * 60 + +m[3]) * 60 + +m[4]);
+    if (path.basename(m[5]) === 'claude' || (heard.has(pid) && started <= heard.get(pid) + 2000)) found.add(pid);   // 2 s: ps counts whole seconds
+  }
+  return [...found];
+}
+/** Running Claude Code sessions: the folder each works in (null when the system does not tell) and the terminal application it runs inside. known: see claudeCodeIn(). */
+export async function claudeSessions(known = []) {
   // ps, not pgrep: pgrep sees no processes at all from inside a sandbox (checked 2026-12-21), ps lists them
-  const pids = (await sh('/bin/ps', ['-axo', 'pid=,ucomm='])).split('\n').map(l => l.trim().split(/\s+/)).filter(([, c]) => c === 'claude').map(([p]) => p), out = [];
+  const [names, commands] = await Promise.all(['pid=,ucomm=', 'pid=,etime=,comm='].map(o => sh('/bin/ps', ['-axo', o]))), pids = claudeCodeIn(names, commands, known), out = [];
   for (const pid of pids) {
     const cwd = (await sh('/usr/sbin/lsof', ['-a', '-p', pid, '-d', 'cwd', '-Fn'])).split('\n').find(l => l.startsWith('n'))?.slice(1) || '';
     let app = null;   // walk up the parents until one is an application

@@ -45,7 +45,7 @@ const ps = (script, vars = {}, timeout = 60000) => new Promise((ok, no) => execF
   { windowsHide: true, timeout, maxBuffer: 1 << 24, env: { ...env, ...vars } }, (e, so, se) => e ? no(new Error(String(se).trim().split('\n')[0] || e.message)) : ok(String(so))));
 
 /** Running Claude Code sessions. Windows does not tell in which folder a program works, so cwd is null. app and window: the first parent that has a window. */
-export async function claudeSessions() {
+export async function claudeSessions() {   // the Mac's also takes the sessions the hooks named; here the name claude.exe is enough so far
   const list = JSON.parse(await ps(`[Console]::OutputEncoding=[Text.Encoding]::UTF8
 $w=@{}; Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $w[[int]$_.Id]=1 }
 ConvertTo-Json -Compress @(Get-CimInstance Win32_Process | ForEach-Object { ,@([int]$_.ProcessId,[int]$_.ParentProcessId,$_.Name,$_.ExecutablePath,[bool]$w[[int]$_.ProcessId],($_.CommandLine -match ' --type=')) })`).catch(() => '[]'));
