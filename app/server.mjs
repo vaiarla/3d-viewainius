@@ -338,6 +338,7 @@ http.createServer(async (req, res) => {
     if (p === '/api/export-done' && req.method === 'POST') {
       const q = Object.fromEntries(u.searchParams), buf = await body(req), file = path.join(OUT, 'model.glb'), wait = pendingShots.get(q.id);
       if (!wait) return json(res, 410, { error: 'nobody waits for this file' });
+      if (q.error && (wait.failed = (wait.failed || 0) + 1) < clients.size) return json(res, 200, { ok: true });   // another window may hold the model
       if (!q.error) fs.writeFileSync(file, buf);
       wait(q.error ? { error: q.error } : { file, path: q.path, size_mb: Math.round(buf.length / 1e4) / 100, meshes: +q.meshes, ...(q.left && { left_out: q.left }) }); return json(res, 200, { ok: true });
     }

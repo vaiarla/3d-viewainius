@@ -50,12 +50,13 @@ Ask for the fixture's photometric file: `.ies`, or `.ldt` (EULUMDAT, common in E
 
 ## Realistic pictures
 
-1. Open the model, show what the picture needs (walls at full height, doors, layers), then call `export_glb`. Copy the file to a temporary folder outside the workspace.
+1. Open the model, show what the picture needs (walls at full height, doors, layers), then call `export_glb`. Read `left_out` in the answer. Copy the file to a temporary folder outside the workspace.
+   A section cut is not in the file: for an open view from above, use the model's own control for low walls or hide the roof's layer.
 2. Tried: `uv run --python 3.13 --with bpy==5.3.1 python render.py`. The script starts from `read_factory_settings(use_empty=True)`, imports the GLB, adds sun, sky, ground and camera, and renders with Cycles.
    Blender has z up: a point (x, y, z) of the model is (x, -z, y) there.
 3. Turn the graphics chip on in the Cycles preferences: `compute_device_type` `METAL` on a Mac, `OPTIX`, `CUDA`, `HIP` or `ONEAPI` elsewhere, then `scene.cycles.device = 'GPU'`. The first run prepares the chip and can take minutes; run it in the background.
 4. **Draft first:** 40 % size, about 50 samples, denoise on: seconds. Look at it, correct it, and only then make the large one (200 to 300 samples).
-   What went wrong in drafts: a room far too dark (raise `view_settings.exposure` by 2 to 3), the camera inside a cabinet (black area), a plant or slats in front of the view.
+   What went wrong in drafts: a room far too dark (raise `view_settings.exposure` by 2 to 3), pale colours (the file has them as the app shows them; darken the materials' base colours when the user wants them richer), the camera inside a cabinet (black area), a plant or slats in front of the view.
 5. A room needs a ceiling, or the sky lights it from above. The ground goes where the building meets it, not at the foot of its piles.
 6. A picture shows no more detail than the model has: boxes stay boxes. Say so before a long render, and offer to refine what is in view.
 7. Say what you added (sky, sun, grass) and that the sun is not the real one for the address, unless you calculated it. A picture shows the look, not the amount of light: for lux or daylight use Radiance.

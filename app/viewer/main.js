@@ -447,9 +447,11 @@ function connect() {
     if (m.type === 'export') {   // Claude asks for the open model as a file
       const say = (q, b) => fetch(`/api/export-done?id=${m.id}&${new URLSearchParams(q)}`, { method: 'POST', body: b });
       if (!stage.model) { say({ error: 'no model is open' }); return; }
+      if (loading || current !== lastGood || $('#err').classList.contains('on')) { say({ error: `${current} is still building or has an error: check status, then try again` }); return; }   // else the file would hold another model or an old version
+      const cut = stage.look.cut || stage.model.clipping ? ['the section cut: the file holds the whole parts'] : [];
       const see = stage.look.see; if (see) stage.setSee(false);   // the see-through look is only for the screen
       const made = modelGLB(THREE, stage.model.root); if (see) stage.setSee(true);
-      made.then(r => say({ path: current, meshes: r.meshes, left: r.left.join(', ') }, r.blob)).catch(e => say({ error: e.message }));
+      made.then(r => say({ path: current, meshes: r.meshes, left: [...cut, ...r.left].join(', ') }, r.blob)).catch(e => say({ error: e.message }));
     }
     if (m.type === 'snap') {
       if (!stage.model) return;
