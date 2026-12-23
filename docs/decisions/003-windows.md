@@ -11,7 +11,7 @@ plain JavaScript. The price: about 100 MB more to download, and we must update E
 need to install WebView2 first. Edge without its bars: almost no work, but no picture of the whole window and little control.
 
 **The Claude plugin.** Its scripts need `sh`, which Windows lacks without Git for Windows, and a plugin cannot name other commands per
-system. The app installs its own copy of the plugin, so the Windows app carries a copy with PowerShell hooks (`windows/plugin/make.mjs`).
+system. The app installs its own copy of the plugin, so the Windows app carries a copy with PowerShell scripts for the hooks and the connection (`windows/plugin/make.mjs`).
 The plugin in Anthropic's directory stays Mac-only for now.
 
 **Consequences.** Each release has two builds and two tests. The installer is not signed: Windows warns before it runs. The Microsoft

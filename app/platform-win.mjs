@@ -65,7 +65,9 @@ export function claudeCodeIn(list) {
   return found;
 }
 /** Bring an application to the front, by the process id of its window. */
-export const activateApp = (_app, window) => { if (window) ps('(New-Object -ComObject WScript.Shell).AppActivate([int]$env:VW_PID) | Out-Null', { VW_PID: String(window) }).catch(() => {}); };
+export const activateApp = async (_app, window) => { if (window) await ps(`(New-Object -ComObject WScript.Shell).AppActivate([int]$env:VW_PID) | Out-Null
+$w=Add-Type -PassThru -Name Win -Namespace Vw -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int how);'
+$h=(Get-Process -Id $env:VW_PID).MainWindowHandle; if ($w::IsIconic($h)) { $w::ShowWindow($h, 9) | Out-Null }`, { VW_PID: String(window) }).catch(() => {}); };   // 9: restore a minimized window
 
 // Windows' own PDF and picture readers, through the Windows Runtime
 const RASTER = `$ErrorActionPreference='Stop'

@@ -14,7 +14,7 @@ const PORT = 17733, B = `http://127.0.0.1:${PORT}`;
 const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'viewainius-srv-'));
 let srv;
 // stands in for the releases feed, so the test never touches the internet
-const feed = http.createServer((_, res) => res.end(JSON.stringify({ tag_name: 'v99.0.0', assets: [{ browser_download_url: 'https://github.com/vaiarla/3d-viewainius/releases/download/v99.0.0/3D-Viewainius.dmg' }] }))).listen(17734, '127.0.0.1');
+const feed = http.createServer((_, res) => res.end(JSON.stringify({ tag_name: 'v99.0.0', assets: ['3D-Viewainius.dmg', '3D-Viewainius-Setup.exe'].map(f => ({ browser_download_url: `https://github.com/vaiarla/3d-viewainius/releases/download/v99.0.0/${f}` })) }))).listen(17734, '127.0.0.1');
 const mcp = (method, params) => fetch(`${B}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }).then(r => r.json());
 

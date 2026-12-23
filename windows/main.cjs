@@ -45,7 +45,11 @@ ipcMain.on('native', async (e, msg) => {
     if (!r.canceled && r.filePaths[0]) win.webContents.send('folder', r.filePaths[0]);
   }
   if (msg.cmd === 'snapshot' && typeof msg.id === 'string') {   // the server saves it in the workspace's .viewer folder
-    const png = (await win.webContents.capturePage()).toPNG();
+    const hidden = win.isMinimized();   // a minimized window has no picture: show it for a moment, without taking the keyboard
+    if (hidden) { win.showInactive(); await new Promise(r => setTimeout(r, 500)); }
+    const png = await win.webContents.capturePage().then(i => i.toPNG(), () => Buffer.alloc(0));
+    if (hidden) win.minimize();
+    if (!png.length) return;   // the server answers with an error when no picture comes
     fetch(`${URL_}api/window-done?id=${encodeURIComponent(msg.id)}`, { method: 'POST', body: png }).catch(() => {});
   }
 });

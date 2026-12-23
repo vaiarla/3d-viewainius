@@ -197,7 +197,7 @@ export async function skpReport(src, out, say = () => {}) {
     await new Promise(r => setTimeout(r, 5000));
     if (i === 8 && (has(log) ? fs.statSync(log).size : 0) === size0) say('SketchUp is waiting: in its welcome window pick any template (e.g. Simple Meters), the check then runs by itself');
   }
-  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.promises.rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 1000 }).catch(() => {});   // on Windows SketchUp may still hold the copy: that is no failed report
   if (!has(out)) throw new Error('no report after 10 minutes: SketchUp may be waiting on a window (welcome, sign-in, licence)');
 }
 

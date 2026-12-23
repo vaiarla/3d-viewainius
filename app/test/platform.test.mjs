@@ -23,7 +23,7 @@ test('both systems offer the same functions, and the server gets all of them', (
   assert.equal(picked.INSTALLER_EXT, onWindows ? '.exe' : '.dmg');
 });
 
-test('the Windows plugin needs no sh: every hook has a PowerShell version, the tools an address', () => {
+test('the Windows plugin needs no sh: every hook and the connection have a PowerShell version', () => {
   const dir = temp();
   try {
     windowsPlugin(path.join(root, 'claude-plugin'), dir);
@@ -31,8 +31,9 @@ test('the Windows plugin needs no sh: every hook has a PowerShell version, the t
     assert.ok(hooks.length > 8);
     for (const h of hooks) { assert.equal(h.command, 'powershell.exe'); assert.match(h.args.at(-1), /^(hook|event)$/); assert.ok(fs.existsSync(h.args.at(-2).replace('${CLAUDE_PLUGIN_ROOT}', dir))); }
     assert.equal(hooks.filter(h => h.args.at(-1) === 'hook').length, 1);
-    assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).mcpServers.viewainius.url, 'http://127.0.0.1:7733/mcp');
-    assert.ok(fs.existsSync(path.join(dir, 'skills/3d-viewainius/SKILL.md'))); assert.ok(!fs.existsSync(path.join(dir, 'mcp')));
+    const tools = JSON.parse(read('.claude-plugin/plugin.json')).mcpServers.viewainius; assert.equal(tools.command, 'powershell.exe');
+    assert.ok(fs.existsSync(tools.args.at(-1).replace('${CLAUDE_PLUGIN_ROOT}', dir))); for (const f of ['initialize.json', 'tools.json']) assert.ok(fs.existsSync(path.join(dir, 'mcp', f)));
+    assert.ok(fs.existsSync(path.join(dir, 'skills/3d-viewainius/SKILL.md'))); assert.ok(!fs.existsSync(path.join(dir, 'mcp', 'bridge.sh')));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -78,16 +79,24 @@ test('Windows: the Claude desktop app and its helpers are not taken for Claude C
     [20, 1, 'WindowsTerminal.exe', term, true, false], [21, 20, 'powershell.exe', 'p', false, false], [22, 21, 'claude.exe', code, false, false], [23, 22, 'claude.exe', code, false, false]];
   assert.deepEqual(win.claudeCodeIn(list).map(s => [s.pid, s.app, s.window]), [['22', term, 20], ['23', term, 20]]);
 });
+test('Windows: a minimized window comes back when it is brought to the front', only, async () => {
+  const c = spawn('powershell.exe', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.WindowState='Minimized'; $f.add_Shown({[Console]::WriteLine('up')}); $f.add_Resize({[Console]::WriteLine($f.WindowState)}); [Windows.Forms.Application]::Run($f)"]);
+  let said = ''; c.stdout.on('data', d => said += d); const until = async re => { for (let i = 0; i < 150 && !re.test(said); i++) await new Promise(r => setTimeout(r, 100)); assert.match(said, re); };
+  try { await until(/up/); await win.activateApp(null, c.pid); await until(/Normal/); } finally { c.kill(); }
+});
 test('a workspace folder that disappears does not end the server, and it is followed again when it is back', async () => {
+  // this release has an installer for the other system only
+  const feed = http.createServer((_, r) => r.end(JSON.stringify({ tag_name: 'v99.0.0', assets: [{ browser_download_url: `https://github.com/vaiarla/3d-viewainius/releases/download/v99.0.0/x${onWindows ? '.dmg' : '.exe'}` }] }))); await new Promise(r => feed.listen(0, '127.0.0.1', r));
   const dir = temp(), ws = path.join(dir, 'ws'), port = 17741, info = () => fetch(`http://127.0.0.1:${port}/api/list`).then(r => r.json());
-  const srv = spawn(process.execPath, [path.join(root, 'app/server.mjs')], { env: { ...process.env, VIEWER_PORT: String(port), VIEWAINIUS_WORKSPACE: ws, VIEWAINIUS_RELEASES_API: 'http://127.0.0.1:9/' }, stdio: 'ignore' });
+  const srv = spawn(process.execPath, [path.join(root, 'app/server.mjs')], { env: { ...process.env, VIEWER_PORT: String(port), VIEWAINIUS_WORKSPACE: ws, VIEWAINIUS_RELEASES_API: `http://127.0.0.1:${feed.address().port}/` }, stdio: 'ignore' });
   try {
     for (let i = 0; i < 80; i++) { try { await info(); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
     assert.ok((await info()).items.length);
+    const u = await fetch(`http://127.0.0.1:${port}/api/update`).then(r => r.json()); assert.equal(u.latest, '99.0.0'); assert.equal(u.available, false, 'no update without an installer for this system');
     fs.rmSync(ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); await new Promise(r => setTimeout(r, 3500));   // the server looks every 3 s
     assert.equal((await info()).items.length, 0); assert.equal(srv.exitCode, null);
     fs.mkdirSync(ws, { recursive: true });
     for (let i = 0; i < 80 && !(await info()).items.length; i++) await new Promise(r => setTimeout(r, 100));
     assert.ok((await info()).items.length, 'the starter library is there again: the folder is in use');
-  } finally { const gone = new Promise(r => srv.on('exit', r)); srv.kill(); await gone; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+  } finally { feed.close(); const gone = new Promise(r => srv.on('exit', r)); srv.kill(); await gone; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 });

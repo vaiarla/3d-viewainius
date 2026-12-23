@@ -1,6 +1,6 @@
 // The Claude Code plugin: the script that connects Claude to the app, and what Anthropic's plugin directory refuses
 // (https://claude.com/docs/plugins/pre-submission-checklist) that `claude plugin validate` does not report.
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import http from 'node:http';
@@ -9,13 +9,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mcpHandler } from '../mcp.mjs';
+import { connect, refresh, marketCopy } from '../claude-plugin.mjs';
+import { windowsPlugin } from '../../windows/plugin/make.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), plugin = path.join(root, 'claude-plugin');
 const read = (...p) => fs.readFileSync(path.join(plugin, ...p), 'utf8');
 
 // starts the bridge as Claude Code does and returns the lines it prints for these lines
-const bridge = (port, lines) => new Promise((ok, no) => {
-  const c = spawn('sh', [path.join(plugin, 'mcp', 'bridge.sh'), String(port)]); let out = '';
+const talk = (cmd, args) => (port, lines) => new Promise((ok, no) => {
+  const c = spawn(cmd, [...args, String(port)]); let out = '';
   c.stdout.on('data', d => out += d); c.on('error', no); c.on('close', () => ok(out.split('\n').filter(Boolean).map(l => JSON.parse(l))));
   c.stdin.end(lines.map(l => JSON.stringify(l)).join('\n') + '\n');
 });
@@ -24,7 +26,15 @@ async function app(handler) {
   await new Promise(r => s.listen(0, '127.0.0.1', r)); return s;
 }
 
-test('the bridge passes messages to the app and back, one line each', async () => {
+// the Mac's script, and on Windows also the one in the Windows copy of the plugin
+const BRIDGES = [['bridge.sh', talk('sh', [path.join(plugin, 'mcp', 'bridge.sh')])]];
+if (process.platform === 'win32') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'viewainius-winplugin-')); windowsPlugin(plugin, dir); after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const s = JSON.parse(fs.readFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), 'utf8')).mcpServers.viewainius;
+  BRIDGES.push(['bridge.ps1', talk(s.command, s.args.map(a => a.replace('${CLAUDE_PLUGIN_ROOT}', dir)))]);
+}
+for (const [name, bridge] of BRIDGES) {
+test(name + ': the bridge passes messages to the app and back, one line each', async () => {
   const s = await app(mcpHandler({ port: 1 }));
   try {
     const out = await bridge(s.address().port, [
@@ -37,20 +47,20 @@ test('the bridge passes messages to the app and back, one line each', async () =
     for (const t of out[1].result.tools) { assert.ok(t.annotations.title, t.name); assert.equal(typeof t.annotations.readOnlyHint, 'boolean'); assert.equal(typeof t.annotations.destructiveHint, 'boolean'); }
   } finally { s.close(); }
 });
-test('the bridge changes nothing in a message: quotes, backslashes, percent signs, long answers', async () => {
+test(name + ': the bridge changes nothing in a message: quotes, backslashes, percent signs, long answers', async () => {
   const s = await app((_, res, body) => { const m = JSON.parse(body); res.end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { echo: m.params, big: 'x'.repeat(2e6) } })); });
   try {
     const params = { file: '/a "b"/c\\d %s 100% ü\n$(whoami) `id`.dwg' }, [m] = await bridge(s.address().port, [{ jsonrpc: '2.0', id: 7, method: 'x', params }]);
     assert.deepEqual(m.result.echo, params); assert.equal(m.result.big.length, 2e6);
   } finally { s.close(); }
 });
-test('with the app closed, each request gets an error that says what to do', async () => {
+test(name + ': with the app closed, each request gets an error that says what to do', async () => {
   const s = await app(() => {}), port = s.address().port; await new Promise(r => s.close(r));   // a port where nothing answers
   const out = await bridge(port, [{ method: 'tools/call', params: { arguments: { key: '"id":99', id: 5 } }, jsonrpc: '2.0', id: 3 }, { jsonrpc: '2.0', method: 'notifications/x' }, { jsonrpc: '2.0', id: 'z"1', method: 'ping' }]);
   assert.deepEqual(out.map(m => m.id).sort(), [3, 'z"1']);
   for (const m of out) assert.match(m.error.message, /open it/);
 });
-test('with the app closed at the start, Claude still gets the tools, the same ones as from the app', async () => {
+test(name + ': with the app closed at the start, Claude still gets the tools, the same ones as from the app', async () => {
   const s = await app(() => {}), port = s.address().port; await new Promise(r => s.close(r));
   const ask = [{ method: 'initialize', params: { protocolVersion: '2025-06-18' }, jsonrpc: '2.0', id: 0 }, { method: 'tools/list', jsonrpc: '2.0', id: 1 }];
   const live = await app(mcpHandler({ port: 1 })), byId = l => l.sort((a, b) => a.id - b.id).map(m => m.result);
@@ -61,7 +71,7 @@ test('with the app closed at the start, Claude still gets the tools, the same on
   const offline = byId(await bridge(port, ask)); assert.ok(offline[0].serverInfo.version); delete offline[0].serverInfo.version;
   assert.deepEqual(offline, fromApp, 'after a change of the tools run: UPDATE_PLUGIN=1 node --test test/plugin.test.mjs');
 });
-test('a slow call does not hold up the others, and long answers do not mix', async () => {
+test(name + ': a slow call does not hold up the others, and long answers do not mix', async () => {
   const s = await app((_, res, body) => { const m = JSON.parse(body); setTimeout(() => res.end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: String(m.id).repeat(5e5) })), m.id === 1 ? 1500 : 0); });
   try {
     const out = await bridge(s.address().port, [1, 2, 3, 4, 5].map(id => ({ jsonrpc: '2.0', id, method: 'x' })));
@@ -69,6 +79,7 @@ test('a slow call does not hold up the others, and long answers do not mix', asy
     for (const m of out) assert.equal(m.result, String(m.id).repeat(5e5));
   } finally { s.close(); }
 });
+}
 // Windows has no stop signal a script could catch: a program is ended at once. The app installs a copy of the plugin without this script there.
 test('stopped in the middle of a slow call, the bridge ends the call and leaves no files', { skip: process.platform === 'win32' && 'Windows has no stop signals' }, async () => {
   let asked, ended, c; const got = new Promise(r => asked = r), gone = new Promise(r => ended = r);
@@ -89,4 +100,21 @@ test('the plugin folder meets the directory rules that block a submission', () =
   assert.equal(read('LICENSE'), fs.readFileSync(path.join(root, 'LICENSE'), 'utf8'), 'the same licence as the app');
   const head = read('skills', '3d-viewainius', 'SKILL.md').match(/^---\n([\s\S]*?)\n---/)[1];
   for (const l of head.split('\n')) assert.ok(!/: /.test(l.replace(/^[\w-]+: /, '')), `a second ": " breaks the header for a strict YAML reader: ${l.slice(0, 60)}`);
+});
+
+test('after an update of the app, the plugin it installed follows; one the user removed stays away', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'viewainius-refresh-')), asked = []; let installed = false, works = true;
+  const run = async a => { const c = a.slice(1).join(' '); asked.push(c); if (/^install/.test(c)) installed = true;
+    return { ok: works, out: c === 'list --json' ? JSON.stringify(installed ? [{ id: '3d-viewainius@viewainius' }] : []) : '' }; };
+  const go = version => ({ run, from: root, support: dir, version, bundled: true }), old = path.join(marketCopy(dir), 'old-file');
+  try {
+    assert.equal(await refresh(go('1')), false); assert.deepEqual(asked, [], 'never connected: nothing to do');
+    assert.equal((await connect(go('1'))).ok, true); asked.length = 0;
+    assert.equal(await refresh(go('1')), false); assert.deepEqual(asked, [], 'same version: Claude Code is not even asked');
+    fs.writeFileSync(old, ''); works = false; assert.equal(await refresh(go('2')), false);
+    works = true; asked.length = 0; assert.equal(await refresh(go('2')), true, 'a failed refresh is done again at the next start');
+    assert.deepEqual(asked, ['list --json', 'marketplace update viewainius', 'update 3d-viewainius@viewainius']); assert.ok(!fs.existsSync(old));
+    assert.ok(fs.existsSync(path.join(marketCopy(dir), 'claude-plugin', '.claude-plugin', 'plugin.json')));
+    installed = false; asked.length = 0; assert.equal(await refresh(go('3')), false); assert.deepEqual(asked, ['list --json']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

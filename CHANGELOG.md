@@ -3,6 +3,12 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.25 — 2026-12-23
+- **The Claude plugin updates with the app.** No more Reinstall after an update: restart Claude Code once, that is all.
+- Info: sizes and numbers stay on one line beside long names.
+- The app offers an update only when there is an installer for your system.
+- Windows (test version): Claude Code can start before the app, "Go to Claude" opens a minimized window again, and saving a view no longer rebuilds the model.
+
 ## 0.2.24 — 2026-12-23
 - **First test version for Windows** (10 and 11, Intel and AMD). Not published yet. Windows warns about it, because it is not signed.
 - Nothing changes in the Mac app.
