@@ -3,6 +3,10 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.24 — 2026-12-23
+- **First test version for Windows** (10 and 11, Intel and AMD). Not published yet. Windows warns about it, because it is not signed.
+- Nothing changes in the Mac app.
+
 ## 0.2.23 — 2026-12-22
 - **You can start Claude Code before the app.** With the app closed, the tools say "open it", and work as soon as it is open.
 - The Claude plugin now has its own description, with everything it runs and sends, and its licence.

@@ -28,7 +28,8 @@ and why it does not fit before building another.
 | What Claude Code is doing (working, waiting, idle, error, model), per session of this workspace | `claudeEvent()`, `claudeNow()` in `server.mjs` (`POST /api/claude/event` from the plugin's hooks, `GET /api/claude/state`, `claude` messages on `/api/events`); shown by `showClaude()` in `main.js`. Every hook goes through `claude-plugin/hooks/tell-app.sh`, which passes on only session id, folder, event, model, tool name, the reason for a stop and the Claude Code process id |
 | Turn a PDF page or an oversized picture into a PNG | `rasterize()` in `platform.mjs` |
 | Start an empty project | `newProject()` in `imports.mjs` (`/api/project/new`, the + tile) |
-| Find an installed tool or app, show a file, open a terminal, anything Mac-only | `platform.mjs`: `findTool()`, `openTerminal()`, `openTerminalScript()`, `sketchupApp()`, `launchApp()`, `reveal()`, `openTerminal()`, `isSystemFolder()` |
+| Find an installed tool or app, show a file, open a terminal, anything that differs between Mac and Windows | `platform.mjs` (picks `platform-mac.mjs` or `platform-win.mjs`): `findTool()`, `openTerminal()`, `openClaudeInstaller()`, `sketchupApp()`, `launchApp()`, `reveal()`, `isSystemFolder()` |
+| Something only the app's own window can do (choose a folder, picture of the window) | `appWindow.postMessage()` in `main.js`; answered by `mac/main.swift` and `windows/main.cjs` |
 | Is there a newer release; install it | `updateState()`, `startUpdate()` in `server.mjs` (`/api/update`); addresses in `paths.mjs` (`RELEASES_PAGE`, `RELEASES_API`, `CASK`) |
 | The app's version | `VERSION` in `paths.mjs` (reads the `VERSION` file); the viewer gets it from `/api/info` |
 | Import a file of any supported kind | `importFile()` in `imports.mjs` (one entry point for drop, CLI and Claude's tool; `to` = the tab: preview, library, projects) |
