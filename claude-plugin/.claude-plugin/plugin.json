@@ -1,15 +1,17 @@
 {
   "name": "3d-viewainius",
-  "version": "0.2.22",
-  "description": "Connects Claude Code to the 3D Viewainius app: open, check and screenshot models, read what you select or draw in the viewer, import CAD files.",
+  "version": "0.2.23",
+  "description": "Connects Claude Code to the free 3D Viewainius app for Mac (needed): open, check and screenshot models, read what you select or draw in the viewer, import CAD files.",
   "mcpServers": {
     "viewainius": {
-      "type": "http",
-      "url": "http://127.0.0.1:7733/mcp"
+      "command": "sh",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/bridge.sh"]
     }
   },
   "author": {
     "name": "3D Viewainius"
   },
+  "homepage": "https://viewainius.com",
+  "repository": "https://github.com/vaiarla/3d-viewainius",
   "license": "GPL-3.0-or-later"
 }

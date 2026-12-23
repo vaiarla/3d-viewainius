@@ -1,5 +1,5 @@
 // Claude Code's tools for 3D Viewainius (MCP over HTTP at /mcp on the local server).
-// The Claude Code plugin (claude-plugin/) points at it, so Claude needs nothing else installed.
+// The Claude Code plugin reaches it through claude-plugin/mcp/bridge.sh; plugins up to 0.2.22 call this address directly.
 // Each tool calls the server's own /api routes, the same ones bin/viewer uses.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,6 +8,12 @@ import { VERSION } from './paths.mjs';
 const INSTRUCTIONS = `3D Viewainius shows the 3D models (model.js) in the user's workspace and reloads them on every save.
 Call "workspace" first to learn where the workspace folder is and what is in it. After every edit to a model, call "status"
 (fix any error before going on), then "screenshot" and look at it. Load the 3d-viewainius skill for the model.js contract.`;
+
+// Title and hints per tool, for Claude's permission questions. "Reads only" may still save a picture in .viewer/.
+const HINTS = { workspace: ['Show the workspace', true], open: ['Open a model in the app', false], status: ['Read the build result', true], screenshot: ['Take a picture of the preview', true],
+  window: ['Take a picture of the app window', true], set_view: ['Change the view', false], set_control: ['Change a control of the model', false], set_layer: ['Show or hide a layer', false],
+  upgrades: ['List what an update can replace', true], marks: ['Read what the user pointed at', true], import: ['Import a CAD file', false] };
+const annotations = name => ({ title: HINTS[name][0], readOnlyHint: HINTS[name][1], destructiveHint: false, openWorldHint: false });
 
 const S = (props = {}, required = []) => ({ type: 'object', properties: props, required });
 const str = d => ({ type: 'string', description: d });
@@ -65,7 +71,7 @@ export function mcpHandler({ port, onContact }) {
       case 'initialize': onContact?.(m.params?.clientInfo);
         return ok({ protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: '3d-viewainius', version: VERSION }, instructions: INSTRUCTIONS });
       case 'ping': return ok({});
-      case 'tools/list': return ok({ tools: TOOLS.map(([name, description, inputSchema]) => ({ name, description, inputSchema })) });
+      case 'tools/list': return ok({ tools: TOOLS.map(([name, description, inputSchema]) => ({ name, title: HINTS[name][0], description, inputSchema, annotations: annotations(name) })) });
       case 'tools/call': { onContact?.();
         const f = call[m.params?.name]; if (!f) return err(-32602, `unknown tool ${m.params?.name}`);
         try { return ok(await f(m.params.arguments || {})); } catch (e) { return ok({ ...text(`failed: ${e.message}`), isError: true }); } }
