@@ -42,12 +42,13 @@ A Mac's own Python is often too old and quietly gives an old version of the tool
 Ask for the fixture's photometric file: `.ies`, or `.ldt` (EULUMDAT, common in Europe). It is on the manufacturer's product page. A file for another fixture gives another room.
 - `ies2rad -dm -t default -o lamp fixture.ies` makes the lamp for Radiance in metres, shining down (-z); place it with `xform -t x y z`. It reads `.ies` only: turn `.ldt` into `.ies` first (Python `eulumdat-py`, MIT, reads it; not tried).
 - `rtrace -I` gives red, green, blue: lux = 179 × (0.265 R + 0.67 G + 0.065 B). `-ab 0` is the lamp alone, `-ab 5` with the light from walls and ceiling.
-- Check: straight below one lamp, alone, lux = candela / distance². The room's average must stay below total lumen / floor area.
+- Check: straight below one lamp, alone, lux = candela / distance². The room's average is total lumen × utilisation factor / floor area, with a factor of about 0.4 to 0.8 in ordinary rooms; above 1 only in large, pale rooms with lamps that shine straight down.
 - State the wall, ceiling and floor reflectance you assumed, and that lamps lose light with age and dust: standards count that in with a maintenance factor.
 
 ## Calculate, then prove it
 
-- Keep the scripts and results in `projects/<id>/analysis/`, so that the user can repeat them.
+- Calculate in a temporary folder outside the workspace: the app rebuilds the open model whenever a file in its folder changes, so a running simulation there would rebuild it all the time.
+  Then copy the scripts and the small final result into `projects/<id>/analysis/`, so that the user can repeat it.
 - **Always check a second way** before you show a number: a hand formula, an energy or force balance, or a finer mesh. Say what you compared.
   It finds real mistakes: a shelf came out 200 times too stiff because two stiffness values were swapped, and nothing else looked wrong.
 - Write into `notes` of `project.json`: tool and version, date, what you assumed (materials, weather, what you left out, such as furniture), the result, the check.
