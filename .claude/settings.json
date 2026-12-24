@@ -12,7 +12,7 @@
       "Bash(git push * -f *)",
       "Bash(git push * --no-verify*)",
       "Bash(git commit * --no-verify*)",
-      "Bash(gh pr merge*)"
+      "Bash(gh pr merge*3d-viewainius*)"
     ]
   },
   "hooks": {
