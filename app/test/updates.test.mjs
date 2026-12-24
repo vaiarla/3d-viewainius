@@ -25,6 +25,9 @@ test('Homebrew has nothing newer yet, or does not have the app: the other way to
 test('a failed "brew update" (offline) is logged and does not stop the upgrade', async () => {
   const r = await go({ update: { ok: false, out: 'no network' } }, '0.2.29'); assert.equal(r.result.how, 'brew'); assert.match(r.logged, /no network/);
 });
+test('Homebrew could not refresh its list and finds nothing newer: that is a failure, not "no update yet"', async () => {
+  assert.deepEqual((await go({ update: { ok: false, out: 'Error: Fetching the tap failed!' } })).result, { how: 'brew-failed', error: 'Fetching the tap failed!' });
+});
 test('the error is one short line, whatever Homebrew says', () => {
   assert.equal(brewError(''), 'no message'); assert.equal(brewError('a\nlast line\n'), 'last line'); assert.ok(brewError('Error: ' + 'x'.repeat(900)).length <= 200);
 });

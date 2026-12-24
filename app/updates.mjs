@@ -15,6 +15,6 @@ export async function brewUpdate({ run, cask, current, newer, diskVersion, log }
   const r = await run(['upgrade', '--cask', cask]);
   // brew also reports success when it found nothing to upgrade: believe only the version that is on disk now
   const disk = diskVersion(); if (isVersion(disk) && newer(disk, current)) return { how: 'brew', version: disk };
-  if (r.ok) return null;
-  log(`brew upgrade failed:\n${r.out}`); return { how: 'brew-failed', error: brewError(r.out) };
+  if (!r.ok) { log(`brew upgrade failed:\n${r.out}`); return { how: 'brew-failed', error: brewError(r.out) }; }
+  return up.ok ? null : { how: 'brew-failed', error: brewError(up.out) };   // "nothing newer" from an old list proves nothing
 }
