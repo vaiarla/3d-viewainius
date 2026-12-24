@@ -63,11 +63,12 @@ codesign --force -s - "$APP"
 STAGE="$(mktemp -d)"; cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applications"; cp "$ROOT/mac/dmg/"* "$STAGE/"
 T="$(mktemp -d)"; swiftc -O -o "$T/shortcut-icon" "$ROOT/mac/shortcut-icon.swift" && "$T/shortcut-icon" "$STAGE/Open Privacy & Security.inetloc"; rm -rf "$T"
 DMG="$DIST/3D-Viewainius-$VERSION.dmg"
-hdiutil create -quiet -volname "3D Viewainius" -srcfolder "$STAGE" -format UDZO -ov "$DMG"; rm -rf "$STAGE"
+hdiutil create -volname "3D Viewainius" -srcfolder "$STAGE" -format UDZO -ov "$DMG"; rm -rf "$STAGE"
 shasum -a 256 "$DMG" | tee "$DMG.sha256"
 # the same .dmg under a name without the version: attach both to the GitHub release, so that
 # https://github.com/vaiarla/3d-viewainius/releases/latest/download/3D-Viewainius.dmg is always the newest one
-cp "$DMG" "$DIST/3D-Viewainius.dmg"
+cp "$DMG" "$DIST/3D-Viewainius.dmg"; cmp "$DMG" "$DIST/3D-Viewainius.dmg"
+"$ROOT/mac/check-dmg.sh" "$DMG" "$VERSION" "$APP"   # stops here when the image does not open or its app does not start
 du -sh "$APP" "$DMG"
 # keep the Homebrew cask in step with this .dmg (copy it to the tap repo when publishing)
 CASK="$ROOT/packaging/homebrew/3d-viewainius.rb"
