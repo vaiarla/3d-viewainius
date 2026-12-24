@@ -3,7 +3,7 @@
 # Users run: brew install --cask vaiarla/tap/3d-viewainius
 cask "3d-viewainius" do
   version "0.2.29"
-  sha256 "860f48e23fd8cd93b8e598cdb50354915b180d338151f69299d9bbb56e404f2b"
+  sha256 "adc2ad7d595b02315548d20636ae7853841153ac2767d509c41cef502755ee7e"
 
   url "https://github.com/vaiarla/3d-viewainius/releases/download/v#{version}/3D-Viewainius-#{version}.dmg"
   name "3D Viewainius"
