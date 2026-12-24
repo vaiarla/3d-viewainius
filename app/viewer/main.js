@@ -372,6 +372,7 @@ function showUpdate(u) {
   else if (r?.how === 'dmg') updateNote(`Downloading ${u.latest} in your browser`, 'Quit the app, open the .dmg and drag the app into Applications. Choose Replace.');
   else if (r?.how === 'exe') updateNote(`Downloading ${u.latest} in your browser`, 'Quit the app, then open the downloaded file. It replaces the old version.');
   else if (r?.how === 'page') updateNote('Download page opened in your browser', 'Download the new version there, quit the app and install it.');
+  else if (r?.how === 'brew-failed') updateNote('Update failed. Nothing was downloaded in your browser', `Homebrew says: ${r.error} Try again later, or download ${u.latest} from viewainius.com. The full message is in Library/Logs/3D Viewainius/server.log.`);
   else updateNote('Update failed', 'Try again, or download the new version from GitHub.');
 }
 // the server asks GitHub at most twice a day; while an update runs, this asks the server how it goes

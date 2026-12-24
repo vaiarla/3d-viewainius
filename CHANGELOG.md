@@ -3,6 +3,10 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.29 — 2026-12-24
+- **The Mac download works again.** The disk image of 0.2.28 was damaged: macOS could not open it, and the update button downloaded it again and again. Everything new in 0.2.28 is in this version.
+- **A failed update tells you why.** When Homebrew cannot install the new version, the app shows the reason. It no longer starts a download in your browser without an explanation.
+
 ## 0.2.28 — 2026-12-23
 - **Realistic pictures.** Ask Claude for a realistic picture of your room or house: it can now use Blender, which is free, and offers it when a model is done. Nothing is installed without your yes.
 - **A section cut without the ghost.** Section has a new checkbox, "Show the cut-off part". The app remembers your choice.

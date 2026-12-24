@@ -152,3 +152,12 @@ Status: OPEN · Severity: low · Found: 2026-12-23 (pull request #25, run 513263
 - **Cause:** not known. The log does not name a test: either `platform.test.mjs` did not exit, or `plugin.test.mjs`, which comes next, did not end.
 - **Why it matters:** if it is the test of `bridge.sh`, the connection to Claude could hang for a user too.
 - **Direction:** when it comes back, run with `--test-timeout` so that the log names the test.
+
+## BUG-022 — The published 0.2.28 disk image does not open, and the update button hid the reason
+Status: FIXED in 0.2.29 · Severity: high · Found: 2026-12-24 (owner: the button downloaded the .dmg instead of an update)
+- **Symptom:** Homebrew and Finder cannot open `3D-Viewainius-0.2.28.dmg` (`hdiutil` error 3840). The button then downloaded the same damaged file in the browser, and said nothing about the failure.
+- **Cause of the damage:** not known. The table of contents at the end of the image ends in zeros, already in the file `hdiutil create` wrote in `dist/`; it gave no error. A new image from the same app is good.
+- **Why it was published:** the release compared checksums (upload = local file) and never opened the image.
+- **Cause of the silence:** `doUpdate()` in `server.mjs` ignored the result and the output of `brew upgrade`.
+- **Fix:** `mac/check-dmg.sh` opens the image, compares the app and starts it; `mac/release.sh` stops when that fails (the damage itself can come back, a damaged release cannot pass). `app/updates.mjs` keeps Homebrew's message in the log and shows it; no download after a failure.
+- **Tests:** `updates.test.mjs`; `mac/check-dmg.sh` refuses the damaged 0.2.28 file.

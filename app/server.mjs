@@ -13,6 +13,7 @@ import { upgradeNote } from './upgrades.mjs';
 import { APP, ASSETS, SUPPORT, PORT, DEFAULT_WS, DONATE_URL, VERSION, RELEASES_PAGE, RELEASES_API, CASK, workspace, scaffold, readConfig, writeConfig } from './paths.mjs';
 import { mcpHandler } from './mcp.mjs';
 import { findTool, openUrl, claudeSessions, activateApp, reveal, openTerminal, openClaudeInstaller, isSystemFolder, insideAppBundle, INSTALLED_APP, INSTALLER_EXT, CLAUDE_INSTALL } from './platform.mjs';
+import { brewUpdate } from './updates.mjs';
 
 let WS, OUT, wsWatch = null;   // set by useWorkspace(); the wizard can switch it
 let lastClaude = null;          // when Claude Code last used the tools (shown in the setup panel)
@@ -71,16 +72,13 @@ function startUpdate() {
   updating = true; updateResult = null;
   doUpdate().catch(() => ({ how: 'failed' })).then(r => { updateResult = r; updating = false; });
 }
-// installed with Homebrew: let Homebrew replace the app. Otherwise, or when Homebrew has no newer one, download the .dmg in the browser.
+// installed with Homebrew: let Homebrew replace the app. Otherwise, or when Homebrew has no newer one yet, download the .dmg in the browser.
 async function doUpdate() {
   const brew = INSTALLED_APP && insideAppBundle(APP) && findTool('brew');   // not from a source copy: that would replace the installed app beside it
-  if (brew && (await runOut(brew, ['list', '--cask', CASK])).ok) {
-    await runOut(brew, ['update']);
-    await runOut(brew, ['upgrade', '--cask', CASK]);
-    // brew also reports success when it found nothing to upgrade: believe only the version that is on disk now,
-    // in the copy Homebrew replaces (this one may run from another place, or from a temporary translocated copy)
-    let disk = ''; try { disk = fs.readFileSync(path.join(INSTALLED_APP, 'Contents/Resources/VERSION'), 'utf8').trim(); } catch {}
-    if (/^\d+(\.\d+)*$/.test(disk) && newer(disk, VERSION)) return { how: 'brew', version: disk, app: INSTALLED_APP };
+  if (brew) {   // the version is read in the copy Homebrew replaces (this one may run from another place, or from a temporary translocated copy)
+    const diskVersion = () => { try { return fs.readFileSync(path.join(INSTALLED_APP, 'Contents/Resources/VERSION'), 'utf8').trim(); } catch { return ''; } };
+    const r = await brewUpdate({ run: a => runOut(brew, a), cask: CASK, current: VERSION, newer, diskVersion, log: m => console.error(`${new Date().toISOString()} ${m}`) });
+    if (r) return r.how === 'brew' ? { ...r, app: INSTALLED_APP } : r;   // failed: say why, and do not start a download nobody asked for
   }
   await updateState(); openUrl(updateCache.dmg || RELEASES_PAGE); return { how: updateCache.dmg ? INSTALLER_EXT.slice(1) : 'page' };
 }
