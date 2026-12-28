@@ -145,6 +145,8 @@ storm.update({ end: 15, from: '2018-05-25T12:00', seconds: 30, sub: 'Cyclone Mek
 
 Section cuts, exploded views, see-through, edges, hiding and isolating parts, measuring, and views from each side are buttons in the app and work on every model. No sliders, toggles or clipping planes for them in `model.js`: they would show twice, and the app cannot fill a cut through parts that have clipping planes of their own.
 
+**Sharing:** the user right-clicks a card and picks "Share…" (`.vwns` for another user of the app, GLB, picture). They open a `.vwns` file by dropping it on the window themselves; do not unpack one for them. Write file names in `model.js` as plain text (`'data/run.bin'`, or `'data/' + name`): the app reads there which files belong to the model.
+
 **Older models:** the app tells you once per model when an update can replace old code in it. Offer it, wait for the user's yes, save a copy first. `upgrades` lists it again when the user asks to bring a model up to date.
 
 ## Offer what the user may not know about

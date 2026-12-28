@@ -3,6 +3,11 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.32 — 2026-12-28
+- **Share a model.** Right-click a card, then "Share…". Save the whole model as one `.vwns` file for someone with 3D Viewainius, the shape as a GLB file for other 3D programs, or a picture. It goes to your Downloads folder.
+- A `.vwns` file takes along the library items the model uses. Work logs, original drawings and files the model does not load stay out unless you tick them.
+- **Open a shared model:** drop the file on the window. The app shows what is in it and asks first. Your own models are never replaced. Only open models from people you trust: a model is a small program.
+
 ## 0.2.31 — 2026-12-28
 - **A timeline for models that play over time**, such as a flood or a day of sun. A tile above the bottom bar shows the moment in large text, with real dates when the model knows them. Play and pause (Space), change the speed, drag along the time scale or scroll over the tile. Drag the tile where you want it.
 - Motion that only repeats, such as air or water in a pipe, keeps its checkbox and gets no tile.

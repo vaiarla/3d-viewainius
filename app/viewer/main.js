@@ -7,6 +7,7 @@ import { createCards } from './cards.js';
 import { createViewbar } from './viewbar.js';
 import { createTimeline } from './timeline.js';
 import { modelGLB } from './export.js';
+import { createShare } from './share.js';
 import { THREE } from './three.js';
 
 const $ = s => document.querySelector(s);
@@ -240,6 +241,14 @@ document.addEventListener('click', e => {
   const c = e.target.closest('[data-open]'); if (c && !c.querySelector('input')) fetch(`/api/open?path=${encodeURIComponent(c.dataset.open)}`);
 });
 
+// the model of a card on screen, built and without an error
+async function showModel(p) {
+  tab('preview'); if (current !== p || lastGood !== p) fetch(`/api/open?path=${encodeURIComponent(p)}`);
+  for (let i = 0; i < 600; i++) { await new Promise(r => setTimeout(r, 100)); if (current !== p || loading) continue; if ($('#err').classList.contains('on')) throw new Error('This model has an error: correct it first'); if (lastGood === p) return; }
+  throw new Error('The model takes too long to open');
+}
+const share = createShare({ el: $('#share'), stage, THREE, esc, toast, show: showModel });
+
 const menu = $('#menu');
 function hideMenu() { menu.hidden = true; }
 document.addEventListener('contextmenu', e => {
@@ -247,13 +256,14 @@ document.addEventListener('contextmenu', e => {
   e.preventDefault();
   const p = c.dataset.open, x = [...lists.items, ...lists.projects].find(x => x.path === p);
   const used = x?.usedBy?.length ? `<div class="warn">Used by ${esc(x.usedBy.join(', '))}</div>` : '';
-  menu.innerHTML = `<button data-act="open">Open</button><button data-act="rename">Rename…</button><button data-act="copy">Copy path for Claude</button><button data-act="reveal">${/Windows/.test(navigator.userAgent) ? 'Show in folder' : 'Show in Finder'}</button><hr>${used}<button data-act="move"${used ? ' disabled' : ''}>Move to ${p.startsWith('projects/') ? 'Library' : 'Projects'}</button><button data-act="delete" class="bad">Move to trash…</button>`;
+  menu.innerHTML = `<button data-act="open">Open</button><button data-act="rename">Rename…</button>${x?.hasModel ? '<button data-act="share">Share…</button>' : ''}<button data-act="copy">Copy path for Claude</button><button data-act="reveal">${/Windows/.test(navigator.userAgent) ? 'Show in folder' : 'Show in Finder'}</button><hr>${used}<button data-act="move"${used ? ' disabled' : ''}>Move to ${p.startsWith('projects/') ? 'Library' : 'Projects'}</button><button data-act="delete" class="bad">Move to trash…</button>`;
   menu.hidden = false; menu.style.left = Math.min(e.clientX, innerWidth - 230) + 'px'; menu.style.top = Math.min(e.clientY, innerHeight - 250) + 'px';
   menu.onclick = async ev => {
     const a = ev.target.dataset.act; if (!a) return; ev.stopPropagation();
     if (a === 'open') { hideMenu(); fetch(`/api/open?path=${encodeURIComponent(p)}`); }
     if (a === 'copy') { hideMenu(); navigator.clipboard?.writeText(`${appInfo.workspace}/${p}`).then(() => toast('Path copied'), () => toast('Could not copy the path')); }
     if (a === 'reveal') { hideMenu(); fetch(`/api/reveal?path=${encodeURIComponent(p)}`); }
+    if (a === 'share') { hideMenu(); share.share(p); }
     if (a === 'rename') { hideMenu(); renameCard(c, p, x?.name); }
     if (a === 'move') { hideMenu(); const r = await fetch(`/api/move?path=${encodeURIComponent(p)}`, { method: 'POST' }).then(r => r.json()).catch(e => ({ error: e.message }));
       if (r.error) return toast(r.error);
@@ -285,6 +295,7 @@ addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('File
 addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('#drop').hidden = true; } });
 addEventListener('drop', async e => {
   e.preventDefault(); dragDepth = 0; $('#drop').hidden = true;
+  const shared = [...e.dataTransfer.files].find(f => /\.vwns$/i.test(f.name)); if (shared) return share.receive(shared);   // one at a time: the user is asked about it
   const to = openTab(); let target = openProject(), show = null;   // read once: opening a result changes both
   for (const f of [...e.dataTransfer.files]) {
     toast(`Importing ${f.name} (${(f.size / 1e6).toFixed(1)} MB)…`);
