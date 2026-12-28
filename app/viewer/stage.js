@@ -5,7 +5,7 @@ import { makeKit } from './kit.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';   // github.com/gkjohnson/three-mesh-bvh (MIT)
 import { createNavigation } from './navigation.js';
 import { createLook } from './look.js';
-import { advance, fit as inside } from './timeline.js';
+import { advance, check, fit as inside } from './timeline.js';
 import { between, createHandles } from './moving.js';
 import CameraControls from 'camera-controls';   // github.com/yomotsu/camera-controls (MIT)
 CameraControls.install({ THREE });
@@ -161,8 +161,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
       // a story with a start and an end: the viewer draws a tile to play it and to go through it. fn(moment), or fn(null) for the still picture
       timeline: (key, name, { start = 0, end = 1, unit = '', value, seconds = 12, from, still, sub, show = true, every, tick, format } = {}, fn) => {
         const c = { type: 'timeline', key, name, start, end, unit, seconds, from, still, sub, show, every, tick, format, fn, playing: false, speed: 1 };
-        if (!(end > start) || !(seconds > 0)) throw new Error(`timeline('${key}'): end must be after start, and seconds more than 0`);
-        if (from && !(Number.isFinite(Date.parse(from)) && ['s', 'min', 'h', 'day'].includes(unit))) throw new Error(`timeline('${key}'): from needs a date like '2018-05-25T12:00' and a unit: s, min, h or day`);
+        check(c);
         c.value = inside(c, value); text(sub); text(still); if (top && m.controls.some(x => x.type === 'timeline')) m.warnings.push(`timeline('${key}'): the app shows one timeline at a time, the first one with show on`);
         return { ...control(c), update: o => { if (top) updateTimeline(m, c, o); } }; },
       // parts that move: the viewer draws a symbol and a handle on them. at, axis: in the coordinates of the part's parent group
@@ -264,8 +263,9 @@ export function createStage(el, { base = '/ws/' } = {}) {
       for (const mv of next.moves) { const o = old.moves.find(x => x.key === mv.key && x.kind === mv.kind); if (o && o.value !== o.home) mv.value = between(mv, going.get(o.key)?.to ?? o.value); }   // a door left open stays open
     }
     going.clear();
+    // timelines last: a choice may give its timeline another length
     // control callbacks run before the swap: if one throws, the last good model stays on screen
-    try { for (const c of next.controls) { if (c.type === 'timeline') c.value = inside(c, c.value); await c.fn?.(c.value); } } catch (e) { dispose(next.root); throw e; }
+    try { const last = c => c.type === 'timeline'; for (const c of [...next.controls.filter(c => !last(c)), ...next.controls.filter(last)]) { if (last(c)) c.value = inside(c, c.value); await c.fn?.(c.value); } } catch (e) { dispose(next.root); throw e; }
     if (old && !keepCamera) { look.setCut(null); look.setApart(0); look.showAll(); }   // another model: the cut was made for the old one
     if (old && keepCamera) look.renew(next);
     if (old) { look.strip(); scene.remove(old.root); dispose(old.root); }
@@ -311,26 +311,30 @@ export function createStage(el, { base = '/ws/' } = {}) {
   function setLabels(on) { labelsOn = on; dirty = true; }
   async function setControl(key, value) {
     const c = model?.controls.find(c => c.key === key); if (!c) return setMove(key, value, { glide: false });   // a door or a drawer: true, false, or how far
-    if (c.type === 'timeline') { if (typeof value === 'boolean') return play(key, value); c.playing = false; value = inside(c, value); }   // true, false: play, pause
+    if (c.type === 'timeline') { if (typeof value === 'boolean') return play(key, value); c.playing = false; c.hold = 0; c.value = inside(c, value); await showMoment(c); hooks.changed?.(); return; }   // true, false: play, pause
     c.value = c.type === 'slider' ? (c.range ? String(value).split(',').map(Number).sort((a, b) => a - b) : +value) : c.type === 'toggle' ? !!value : value;
     look.renew(); look.strip(); try { await c.fn?.(c.value); } finally { look.renew(); look.dress(); }   // the model changes its own materials and parts, not ours
     dirty = true; hooks.changed?.();
   }
   // ---------- the timeline ----------
   const timeline = key => model?.controls.find(c => c.type === 'timeline' && c.key === key);
-  // show the moment, as onFrame does: without taking a cut or the edges off and on again. A model that has to load something
-  // for it gives a promise: the next moment waits, and only the newest one is drawn
+  // show the moment. What the user switched on (a cut, hidden parts, edges) is taken off while the model changes itself, and put on again.
+  // A model that has to load something for it gives a promise: the next moment waits, and only the newest one is drawn
   function showMoment(c) {
-    if (c.busy) { c.again = true; return; } const fail = e => { c.playing = false; if (model?.controls.includes(c)) { hooks.frameError?.(e); hooks.changed?.(); } };
-    try { const r = c.fn?.(c.value); if (typeof r?.then === 'function') { c.busy = true; r.then(null, fail).then(() => { c.busy = false; dirty = true; if (c.again) { c.again = false; if (model?.controls.includes(c)) showMoment(c); } }); } } catch (e) { fail(e); }
-    dirty = true; hooks.time?.();
+    if (c.busy) { c.again = true; return c.busy; }
+    const mine = () => model?.controls.includes(c), fail = e => { c.playing = false; if (mine()) { hooks.frameError?.(e); hooks.changed?.(); } };
+    const under = fn => { if (!(look.cut || look.see || look.edges || look.hiding || look.apart)) return fn(); look.renew(); look.strip(); try { return fn(); } finally { look.renew(); look.dress(); } };
+    try { const r = under(() => c.fn?.(c.value));
+      if (typeof r?.then === 'function') c.busy = r.then(null, fail).then(() => { c.busy = null; dirty = true; if (!mine()) return; under(() => {}); if (c.again) { c.again = false; return showMoment(c); } });
+    } catch (e) { fail(e); }
+    try { if (c.value != null) c.format?.(c.value); } catch (e) { c.format = undefined; fail(e); }   // the tile then uses its own words: an error there would stop the view
+    dirty = true; hooks.time?.(); return c.busy;
   }
   function play(key, on) { const c = timeline(key); if (!c) return; if (on && c.value != null && c.value >= c.end) { c.value = c.start; showMoment(c); } c.hold = 0; c.playing = !!on; hooks.changed?.(); }
-  function seek(key, value) { const c = timeline(key); if (!c) return; if (look.apart) { setControl(key, value); return; } c.playing = false; c.hold = 0; c.value = inside(c, value); showMoment(c); }
+  function seek(key, value) { const c = timeline(key); if (!c) return; c.playing = false; c.hold = 0; c.value = inside(c, value); showMoment(c); }
   // the model changed its timeline: another storm has another length
   function updateTimeline(m, c, o) {
-    for (const k of ['name', 'sub', 'still', 'start', 'end', 'unit', 'from', 'seconds', 'show', 'every', 'tick', 'format']) if (k in o) c[k] = o[k];
-    if (!(c.end > c.start)) throw new Error(`timeline('${c.key}').update: end must be after start`);
+    const next = Object.fromEntries(['name', 'sub', 'still', 'start', 'end', 'unit', 'from', 'seconds', 'show', 'every', 'tick', 'format'].filter(k => k in o).map(k => [k, o[k]])); check({ ...c, ...next }); Object.assign(c, next);
     if (!c.show) c.playing = false; if (m !== model) return;   // still building: load() brings the moment inside
     const v = inside(c, c.value); if (v !== c.value) { c.value = v; showMoment(c); } hooks.changed?.();
   }

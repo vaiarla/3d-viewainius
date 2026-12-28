@@ -135,6 +135,7 @@ storm.update({ end: 15, from: '2018-05-25T12:00', seconds: 30, sub: 'Cyclone Mek
 ```
 
 - `fn(moment)` draws that moment from nothing else than its number: the user jumps back and forth. It runs many times a second while playing. It may return a promise (loading a file); the next moment waits for it.
+- `update()` changes the tile, not the scene: when another storm is picked, load its data and draw the current moment again (`storm.get()`, `null` for the still picture).
 - `still`: a button for a picture outside time, such as the deepest water of the whole storm. `fn` gets `null` for it, and the model starts on it.
 - `seconds`: how long one play takes. `from`: the real date and time at the start; the tile then shows dates and clock hours.
 - Only one timeline shows at a time. No play toggle, hour slider or time label in the model beside it.

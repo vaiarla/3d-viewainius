@@ -7,6 +7,14 @@ const STEPS = { s: [1, 2, 5, 10, 15, 30, 60], min: [1, 2, 5, 10, 15, 30, 60], h:
 const two = n => String(n).padStart(2, '0'), round = v => +v.toFixed(6);
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+// what a model may ask for; throws when the tile could not show it. The date is taken as written, so a time zone has no meaning
+export function check(c) {
+  const no = why => { throw new Error(`timeline('${c.key}'): ${why}`); };
+  if (!(Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start)) no('end must be after start');
+  if (!(c.seconds > 0)) no('seconds must be more than 0');
+  if (c.from && !(/^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d)?)?$/.test(c.from) && Number.isFinite(Date.parse(c.from)) && MS[c.unit])) no("from needs a date like '2018-05-25T12:00', without a time zone, and a unit: s, min, h or day");
+  return c;
+}
 // a moment inside the timeline; null is the still picture (c.still), when there is one
 export function fit(c, v) {
   if (v == null || v === 'still' || !Number.isFinite(+v)) return c.still ? null : c.start;

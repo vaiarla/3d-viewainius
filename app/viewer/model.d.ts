@@ -82,7 +82,7 @@ export interface Ctx {
    *  motion that only repeats (air, water in a pipe): that is onFrame with a toggle. One timeline is shown at a time.
    *  fn gets the moment, many times a second while it plays, so keep it quick; return a promise when it has to load something, and the next moment waits.
    *  With still, the timeline starts on a picture outside time (e.g. the deepest water of the whole storm) and fn gets null for it. */
-  timeline(key: string, name: Text, options: TimelineOptions, fn?: (moment: number | null) => void | Promise<void>): Control<number | null> & { /** Another storm, another length: change any option, e.g. { end: 15, show: true }. */ update(options: Partial<TimelineOptions>): void };
+  timeline(key: string, name: Text, options: TimelineOptions, fn?: (moment: number | null) => void | Promise<void>): Control<number | null> & { /** Another storm, another length: change any option, e.g. { end: 15, show: true }. It does not call fn: draw the moment again yourself after you changed the data. */ update(options: Partial<TimelineOptions>): void };
   /** Allow material.clippingPlanes, for a look that needs them. Not for section cuts: the app has a Section button. */
   clipping(on?: boolean): void;
 
@@ -105,7 +105,7 @@ export interface TimelineOptions {
   start?: number; end: number;
   /** 's', 'min', 'h' and 'day' are written out (1 h 12 min); any other text is put behind the number. */
   unit?: string;
-  /** The clock at the start, as '2018-05-25T12:00': the tile then shows dates and hours. Needs the unit s, min, h or day. */
+  /** The clock at the start, as '2018-05-25T12:00', without a time zone: the tile then shows dates and hours. Needs the unit s, min, h or day. */
   from?: string;
   /** Seconds one play takes at normal speed (12). */
   seconds?: number;

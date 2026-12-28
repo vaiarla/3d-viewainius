@@ -1,7 +1,7 @@
 // The arithmetic and the words of the timeline tile (viewer/timeline.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advance, fit, moment, span, ticks } from '../viewer/timeline.js';
+import { advance, check, fit, moment, span, ticks } from '../viewer/timeline.js';
 
 const storm = o => ({ start: 0, end: 6, unit: 'h', seconds: 12, speed: 1, value: 0, ...o });
 const names = c => ticks(c).filter(t => t.text != null).map(t => t.text);
@@ -10,6 +10,10 @@ const mekunu = storm({ end: 15, from: '2018-05-25T12:00' });
 test('a moment stays inside; without a still picture there is always a moment', () => {
   assert.equal(fit(storm(), 9), 6); assert.equal(fit(storm(), -1), 0); assert.equal(fit(storm(), '2.5'), 2.5);
   assert.equal(fit(storm(), null), 0); assert.equal(fit(storm({ still: 'Deepest' }), null), null); assert.equal(fit(storm({ still: 'Deepest' }), 'still'), null);
+});
+test('what the tile could not show is refused', () => {
+  const ok = storm({ key: 'x' }); assert.equal(check(ok), ok); check({ ...ok, from: '2018-05-25' }); check({ ...ok, from: '2018-05-25T12:00:30' });
+  for (const bad of [{ end: 0 }, { end: NaN }, { seconds: 0 }, { from: '2018-05-25T12:00Z' }, { from: '2018-05-25T12:00+04:00' }, { from: '2018-13-45' }, { from: '2018-05-25', unit: '' }]) assert.throws(() => check({ ...ok, ...bad }), /timeline\('x'\)/, JSON.stringify(bad));
 });
 test('one play takes the seconds it was given, stands still at the end and starts again', () => {
   const c = storm(); let t = 0; while (c.value < 6) { advance(c, .05); t += .05; }

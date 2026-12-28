@@ -50,7 +50,8 @@ async function open(dir, { keepCamera = false } = {}) {
     if (saved?.dir === dir) {
       if (saved.lang) stage.setLang(saved.lang);
       for (const [k, v] of Object.entries(saved.layers || {})) stage.setLayer(k, v);
-      for (const [k, v] of Object.entries(saved.controls || {})) await stage.setControl(k, v);
+      const late = k => stage.model.controls.some(c => c.key === k && c.type === 'timeline');   // last: a choice may give its timeline another length
+      for (const [k, v] of Object.entries(saved.controls || {}).sort(([a], [b]) => late(a) - late(b))) await stage.setControl(k, v);
       for (const [k, v] of Object.entries(saved.moves || {})) stage.setMove(k, v, { glide: false });
       stage.setCamera(saved.cam); Object.assign(rep, stage.report());
     }

@@ -167,3 +167,18 @@ Status: OPEN · Severity: low · Found: 2026-12-28
 - **Symptom:** with `choice('flood', …, [['0', 'None'], ['50', '1-in-50-year']])`, `bin/viewer control flood 50` leaves every line of that group unselected. A click by the user works.
 - **Cause:** the `control` message in `app/viewer/main.js` turns "50" into a number, and `syncControls()` compares it with the text "50". The model's own function gets the number too.
 - **Why open:** found while restyling the Options panel, not part of that change. **Test:** none yet (needs a browser).
+
+## BUG-024 — A picture of a named view can pause or start the timeline
+Status: OPEN · Severity: low · Found: 2026-12-28 (code review)
+- **Symptom:** a view whose own code moves the timeline leaves it paused (or playing) after Claude took a picture of that view.
+- **Cause:** `snapshotView()` in `app/viewer/stage.js` puts back values, not whether the timeline plays. **Why open:** no model has such a view. **Test:** none.
+
+## BUG-025 — Moments before zero read badly on the timeline
+Status: OPEN · Severity: low · Found: 2026-12-28 (code review)
+- **Symptom:** with a negative `start`, 1.5 hours before zero reads "-2 h -30 min".
+- **Cause:** `span()` and `moment()` in `app/viewer/timeline.js` round negative numbers down. **Why open:** no model starts before zero. **Test:** none.
+
+## BUG-026 — In a narrow window the right column covers the end of the timeline tile
+Status: OPEN · Severity: low · Found: 2026-12-28 (code review)
+- **Symptom:** under about 1100 px, a long Info card or the Elements list lies over the speed and still buttons.
+- **Cause:** the tile is centred and up to 600 px wide (`#timeline` in `app/viewer/index.html`). **Way around:** drag the tile, or make the window wider. **Test:** none.
