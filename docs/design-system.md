@@ -18,6 +18,10 @@ Rules for everything the app draws. Read before any interface change; mockups fo
 ## Colours
 - Only the CSS variables at the top of `app/viewer/index.html`. No new colours.
 
+## Time
+- A model that plays from a start to an end gets the timeline tile, in the middle above the bottom bar; the user may drag it away. Everything about time is in it: no play checkbox, hour slider or time label beside it.
+- Motion that only repeats (air, water in a pipe) gets a checkbox and no tile.
+
 ## Choices
 - One of several: radio buttons, one per line (`.cbx.rd`). On or off: a checkbox (`.cbx`). The whole line is clickable; long text wraps to the left.
 - A button that takes something back (Reset) is filled orange while there is something to take back, and grey otherwise.

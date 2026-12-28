@@ -62,6 +62,7 @@ and why it does not fit before building another.
 | Moving the camera from code | `stage.goView()` (a model's view), `lookFrom([x, y, z])` (whole model from a side), `fly(pos, target)`, `zoomToBox()`; never `ctl.setLookAt` directly |
 | The point under the mouse, on a corner when near one | `stage.snapPoint()` |
 | Which meshes are one part (chair, item, file) | `findParts()` in `parts.js`; `look.partOf(object)` |
+| Something that plays from a start to an end (tile, play, scale, dates) | `ctx.timeline()`; `timeline.js` (arithmetic and tile), `stage.play(key, on)`, `stage.seek(key, moment)`. Motion that only repeats: `onFrame` |
 | Doors, lids, drawers: arithmetic, symbols, handle | `moving.js`; declared with `ctx.hinge()` / `ctx.slide()`, moved with `stage.setMove(key, value)`; `look.js` puts them in place from outside |
 | Section cut (filled faces, ghost), see-through, edges: put on from outside, `model.js` stays as it is | `look.js` (`stage.setCut()`, `setSee()`, `setEdges()`); `look.bare(fn)` for a picture without them |
 | Views, Section and Display panels, view cube, saved views (`views.json` beside `model.js`, `/api/views`), Settings dialog | `viewbar.js` |

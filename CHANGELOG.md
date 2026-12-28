@@ -3,6 +3,11 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.31 — 2026-12-28
+- **A timeline for models that play over time**, such as a flood or a day of sun. A tile above the bottom bar shows the moment in large text, with real dates when the model knows them. Play and pause (Space), change the speed, drag along the time scale or scroll over the tile. Drag the tile where you want it.
+- Motion that only repeats, such as air or water in a pipe, keeps its checkbox and gets no tile.
+- Older models with a play checkbox of their own: Claude offers once to change them.
+
 ## 0.2.30 — 2026-12-28
 - **Reset is easier to find.** The button at the top right turns orange when there is something to take back: a cut, parts pulled apart or hidden, an open door, a changed display.
 - **Options are a tidy list.** Choices in the Options panel are radio buttons, one per line, instead of buttons of different widths. Click anywhere on the line.

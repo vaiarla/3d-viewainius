@@ -78,6 +78,11 @@ export interface Ctx {
   choice(key: string, name: Text, options: [key: string, name: Text][], value?: string, fn?: (key: string) => void): Control<string>;
   slider(key: string, name: Text, options: { min?: number; max?: number; step?: number; value?: number; range?: false; format?: (v: number) => string }, fn?: (v: number) => void): Control<number>;
   slider(key: string, name: Text, options: { min?: number; max?: number; step?: number; value?: [number, number]; range: true; format?: (v: [number, number]) => string }, fn?: (v: [number, number]) => void): Control<[number, number]>;
+  /** A story with a start and an end (a flood, a day of sun, an assembly): the viewer draws a tile with play, a time scale and the moment. Not for
+   *  motion that only repeats (air, water in a pipe): that is onFrame with a toggle. One timeline is shown at a time.
+   *  fn gets the moment, many times a second while it plays, so keep it quick; return a promise when it has to load something, and the next moment waits.
+   *  With still, the timeline starts on a picture outside time (e.g. the deepest water of the whole storm) and fn gets null for it. */
+  timeline(key: string, name: Text, options: TimelineOptions, fn?: (moment: number | null) => void | Promise<void>): Control<number | null> & { /** Another storm, another length: change any option, e.g. { end: 15, show: true }. */ update(options: Partial<TimelineOptions>): void };
   /** Allow material.clippingPlanes, for a look that needs them. Not for section cuts: the app has a Section button. */
   clipping(on?: boolean): void;
 
@@ -94,6 +99,26 @@ export interface Ctx {
   tr(text: Text | ((lang: string) => string)): string;
   /** A note shown in status (e.g. "size is a guess"). */
   warn(message: string): void;
+}
+
+export interface TimelineOptions {
+  start?: number; end: number;
+  /** 's', 'min', 'h' and 'day' are written out (1 h 12 min); any other text is put behind the number. */
+  unit?: string;
+  /** The clock at the start, as '2018-05-25T12:00': the tile then shows dates and hours. Needs the unit s, min, h or day. */
+  from?: string;
+  /** Seconds one play takes at normal speed (12). */
+  seconds?: number;
+  /** The moment it starts on. */
+  value?: number;
+  /** Name of the button for the picture outside time. */
+  still?: Text;
+  /** Small text beside the name, e.g. which storm. */
+  sub?: Text;
+  /** false: no tile now, e.g. no storm is picked. */
+  show?: boolean;
+  /** Own scale and words, when the unit is not enough: distance between named marks, their text, and the moment in words. */
+  every?: number; tick?: (v: number) => string; format?: (v: number) => string;
 }
 
 /** model.js default export. */

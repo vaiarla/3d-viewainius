@@ -74,7 +74,7 @@ A dropped picture or PDF has no scale: it is shown 10 m wide as a guess. Never b
 ```js
 export default async function build(ctx) {
   const { THREE, kit, params, layer, label, dim, view, info, place, loadGLB, underlay, hinge, slide, onFrame, url, warn,
-          toggle, choice, slider, clipping } = ctx;
+          toggle, choice, slider, timeline, clipping } = ctx;
   const { V, M, box, bb, pipe, run, disc, dome, tex, face, bake } = kit;
   const g = layer('main', 'Body');                    // a group the user can show/hide; 'dims' is the dimension layer
   layer('plan_gf', 'Plan: ground floor', { group: 'plans', visible: false });   // group: the app's heading for it:
@@ -98,6 +98,7 @@ export default async function build(ctx) {
   choice('mode', 'Mode', [['summer', 'Summer'], ['winter', 'Winter']], 'summer', v => {});   // fn runs after the build
   slider('height', 'Desk height', { min: 0.65, max: 1.25, step: 0.01, value: 0.72 }, v => {});
   slider('hours', 'Opening hours', { min: 0, max: 24, range: true }, ([lo, hi]) => {});   // two handles
+  timeline('storm', 'Flood', { end: 6, unit: 'h' }, h => {});   // a story with a start and an end: play button and time scale (see below)
   // parts that move: the user opens them with the mouse. Draw the part SHUT, in a group of its own (leaf, handle, glass together)
   const leaf = new THREE.Group(); g.add(leaf); bb(0, 0.01, -0.04, 0.9, 2.1, 0, M('#a87b4f'), leaf);
   hinge('front-door', 'Front door', leaf, { at: [0, 0, 0], axis: 'y', open: 90 });   // at: a point on the hinge line; open: degrees, minus = the other way
@@ -118,6 +119,26 @@ When you draw a door, drawer, lid, hatch or flap, make it move with `hinge` or `
 - The part must stay a separate group: `bake(leaf)` is fine, `bake()` of a group around it merges it away (a warning says so). Do not move the same object in `onFrame`.
 - A part of an imported file: `const f = await loadGLB(..); hinge('door', 'Door', f.getObjectByName('Leaf'), { at: [..] })`, with `at` and `axis` in the model's coordinates. If the leaf is not a separate object in the file, say so: it cannot open.
 - Keys: in a loop, or in an item that is placed twice, the app adds a number. `status` lists them under `moving`. `set_control` opens one for a screenshot: `true`, `false`, or degrees / metres. Shut it again afterwards.
+
+## Time: a timeline or just motion
+
+Ask: does it matter **which moment** the user looks at?
+
+- **Yes, a story with a start and an end** (a flood that rises and drains, sun over a day, steps of an assembly) → `timeline`. The app draws a tile: play and pause, speed, a scale to drag or scroll through, the moment in words.
+- **No, it only repeats** (air round a heater, water in a pipe, a fan) → `onFrame` with a `toggle`. No timeline.
+
+If the user says "add a timeline" or "no timeline here", do that.
+
+```js
+const storm = timeline('storm', 'Flood', { end: 6, unit: 'h', seconds: 12, still: 'Deepest', sub: '1-in-50-year' }, h => draw(h));
+storm.update({ end: 15, from: '2018-05-25T12:00', seconds: 30, sub: 'Cyclone Mekunu' });   // another storm was picked; show: false hides the tile
+```
+
+- `fn(moment)` draws that moment from nothing else than its number: the user jumps back and forth. It runs many times a second while playing. It may return a promise (loading a file); the next moment waits for it.
+- `still`: a button for a picture outside time, such as the deepest water of the whole storm. `fn` gets `null` for it, and the model starts on it.
+- `seconds`: how long one play takes. `from`: the real date and time at the start; the tile then shows dates and clock hours.
+- Only one timeline shows at a time. No play toggle, hour slider or time label in the model beside it.
+- `set_control` moves it for a screenshot: a number, `still`, or `true` / `false` to play and pause.
 
 ## What the app already does: do not build it into a model
 

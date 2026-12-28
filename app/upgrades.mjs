@@ -14,6 +14,10 @@ export const UPGRADES = [
     old: code => /(?<!in|out)door|drawer|hatch|shutter|wardrobe|cupboard|fridge/i.test(code) && !/\b(hinge|slide)\s*\(/.test(code),
     tell: 'It seems to have doors, drawers or the like that stand still, or that open with a toggle of its own. The user can open parts by hand now: draw the part shut, in a group of its own, and call hinge(key, name, part, { at, axis, open }) or slide(key, name, part, { axis, open }) (see the 3d-viewainius skill). '
       + 'Read the model first: this was found by a word in the code. Offer it only if there really is something that opens, and then remove the toggle and onFrame code that moved it.' },
+  { id: 'timeline', since: '0.2.31',
+    old: code => /\bonFrame\s*\(/.test(code) && /\btoggle\s*\(\s*['"][\w-]*play/i.test(code) && !/\btimeline\s*\(/.test(code),
+    tell: 'It plays something with a toggle of its own. When that is a story with a start and an end (a storm, a day), the app can show it on a timeline: a tile with play, speed and a time scale the user drags or scrolls through. '
+      + 'Offer to use timeline(key, name, { end, unit, seconds, still }, fn) (see the 3d-viewainius skill) in place of the play toggle, the hour slider, the onFrame code that counts the time and any label that shows it. Not for motion that only repeats, such as air or water in a pipe.' },
 ];
 
 const codeOnly = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
