@@ -22,7 +22,7 @@ Background and goals: `docs/private/brief.md` (the owner's private notes, not pa
 | `app/starter/` | What a new workspace starts with: library items (`items/`) and a sample project (`projects/`). All generic, no brands |
 | `app/test/`, `bin/ci`, `.githooks/`, `.github/workflows/ci.yml` | Tests and the checks (see How we work) |
 | `.github/workflows/virustotal.yml` | Scans each published release's .dmg on VirusTotal and links the report in the release notes |
-| `docs/` | `inventory.md` (what exists: read before building), `bugs.md`, `decisions/`. `docs/private/` (not in the repository; a link to the owner's private notes): `devlog.md`, `future.md` (parked ideas), `audits/`, `brief.md` |
+| `docs/` | `inventory.md` (what exists: read before building), `design-system.md` (how the interface looks: read before any UI change; **no all caps**), `bugs.md`, `decisions/`. `docs/private/` (not in the repository; a link to the owner's private notes): `devlog.md`, `future.md` (parked ideas), `audits/`, `brief.md` |
 | `assets/icon/` | App icon package from the owner (light + dark). **Don't edit these files**; its README says which file goes where |
 | `mac/` | Swift shell (`main.swift`); `build.sh` builds the development app `3D Viewainius.app` (not committed), `release.sh` the self-contained app and .dmg in `dist/` |
 | `packaging/homebrew/` | The Homebrew cask, kept in step by `release.sh` |

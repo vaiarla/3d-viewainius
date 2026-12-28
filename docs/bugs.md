@@ -161,3 +161,9 @@ Status: FIXED in 0.2.29 · Severity: high · Found: 2026-12-24 (owner: the butto
 - **Cause of the silence:** `doUpdate()` in `server.mjs` ignored the result and the output of `brew upgrade`.
 - **Fix:** `mac/check-dmg.sh` opens the image, compares the app and starts it; `mac/release.sh` stops when that fails (the damage itself can come back, a damaged release cannot pass). `app/updates.mjs` keeps Homebrew's message in the log and shows it; no download after a failure.
 - **Tests:** `updates.test.mjs`; `mac/check-dmg.sh` refuses the damaged 0.2.28 file.
+
+## BUG-023 — A choice whose keys are numbers shows nothing selected after Claude sets it
+Status: OPEN · Severity: low · Found: 2026-12-28
+- **Symptom:** with `choice('flood', …, [['0', 'None'], ['50', '1-in-50-year']])`, `bin/viewer control flood 50` leaves every line of that group unselected. A click by the user works.
+- **Cause:** the `control` message in `app/viewer/main.js` turns "50" into a number, and `syncControls()` compares it with the text "50". The model's own function gets the number too.
+- **Why open:** found while restyling the Options panel, not part of that change. **Test:** none yet (needs a browser).

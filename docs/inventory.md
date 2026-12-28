@@ -53,7 +53,8 @@ and why it does not fit before building another.
 | Which heading a layer is listed under | the layer's `group` (`layer(key, name, { group })` in `stage.js`; underlays are `'plans'`) |
 | A short message to the user | `toast(msg, ms)` in `main.js` |
 | A modal (setup, plugins) | the `.pbox` / `.phd` markup and styles in `index.html` |
-| Buttons, chips, colours | the CSS variables and `.chip`, `.hbtn` classes at the top of `index.html`: no new colours |
+| How the interface looks (titles, colours, choices) | the rules in `docs/design-system.md` |
+| Buttons, chips, colours | the CSS variables and `.chip`, `.hbtn` classes at the top of `index.html`: no new colours. On/off: `.cbx`; one of several: `.cbx.rd` (radio) |
 | The visible surface under a screen point (raw hit) / with where it was made in model.js | `hitAt()` / `stage.pick()` in `stage.js` |
 | A picture of the view | `stage.snapshot()` (current camera), `stage.snapshotView()` (a named view, state restored) |
 | Selecting and drawing on the view (pointing at parts of the model), Measure, Move, Zoom to box: the tools of the bottom bar | `markup.js`; what belongs to one tool goes in its tray (`inTray()`), never in the bar: the bar keeps its size |
