@@ -32,7 +32,7 @@ test("the user's own things stay: the same item is used, another one with that n
   write(a, ROOM); write(b, { 'projects/room/model.js': 'mine', 'library/items/desk/model.js': 'my own desk', 'library/items/lamp/model.js': 'lamp', 'library/items/lamp/thumb.png': 'my picture' });
   const l = await look(b, await pack(a, 'projects/room')); assert.deepEqual(l.items, [{ id: 'desk', state: 'other' }, { id: 'lamp', state: 'same' }]);
   assert.deepEqual(put(b, out, l.id), { path: 'projects/room-2', added: ['desk-2'], kept: ['lamp'] });
-  assert.equal(read(b, 'projects/room/model.js'), 'mine'); assert.equal(read(b, 'library/items/desk/model.js'), 'my own desk'); assert.match(read(b, 'projects/room-2/model.js'), /place\('desk-2', \{\}\)/); assert.equal(JSON.parse(read(b, 'library/items/desk-2/item.json')).id, 'desk-2');
+  assert.equal(read(b, 'projects/room/model.js'), 'mine'); assert.equal(read(b, 'library/items/desk/model.js'), 'my own desk'); assert.ok(read(b, 'projects/room-2/model.js').startsWith(ROOM['projects/room/model.js'])); assert.match(read(b, 'projects/room-2/model.js'), /sharedItems = \{"desk":"desk-2"\};/); assert.equal(JSON.parse(read(b, 'library/items/desk-2/item.json')).id, 'desk-2');
   const c = await look(b, await pack(a, 'library/items/lamp')); forget(c.id); assert.throws(() => put(b, out, c.id));
 }));
 test('a file that tries to get out of its folder, or is something else, does no harm', () => using(async (a, b, out) => {
@@ -49,4 +49,27 @@ test('a link inside a folder is not followed', { skip: process.platform === 'win
 test('a saved file never replaces another, and its name works on every system', () => using(async a => {
   assert.equal(path.basename(saveTo(a, 'My room / 1: "new"', '.vwns', 'x')), 'My room 1 new.vwns'); assert.equal(path.basename(saveTo(a, 'My room / 1: "new"', '.vwns', 'y')), 'My room 1 new 2.vwns');
   assert.equal(path.basename(saveTo(a, '../..', '.png', 'z')), 'model.png'); assert.equal(read(a, 'My room 1 new.vwns'), 'x');
+}));
+
+test('only what the model loads goes along unticked', () => using(async a => {
+  const sorts = (files, js) => { fs.rmSync(path.join(a, 'projects'), { recursive: true, force: true }); write(a, { 'projects/x/model.js': js, ...Object.fromEntries(files.map(f => [`projects/x/${f}`, 'x'])) }); return Object.fromEntries(filesOf(a, 'projects/x').map(f => [f.rel.slice(11), f.sort])); };
+  let r = sorts(['analysis/result.json', 'analysis/solver.py', 'analysis/other.json', 'analysis/run.log'], "fetch(url('analysis/result.json')); layer('analysis')");
+  assert.deepEqual(r, { 'model.js': 'model', 'analysis/result.json': 'model', 'analysis/solver.py': 'extra', 'analysis/other.json': 'extra', 'analysis/run.log': 'notes' });
+  r = sorts(['data/a.txt', 'data/gen.py', 'data/notes.pdf', 'air/run-1.json', 'air/draft.json', 'flat/b.bin'], "label(\"the owner's\"); url('data/' + name + '.txt'); url(`air/run-${k}.json`); const D = 'flat'; url(`${D}/b.bin`)");
+  assert.deepEqual(r, { 'model.js': 'model', 'data/a.txt': 'model', 'data/gen.py': 'extra', 'data/notes.pdf': 'extra', 'air/run-1.json': 'model', 'air/draft.json': 'extra', 'flat/b.bin': 'model' });
+  r = sorts(['imports/p/model.glb', 'imports/p/source.stp', 'imports/p/import-report.json', 'imports/q/underlay.json', 'imports/q/underlay.bin', 'imports/q/source.png', 'imports/q/source.pdf'], "loadGLB('imports/p/model.glb'); underlay('imports/q/underlay.json')");
+  assert.deepEqual(r, { 'model.js': 'model', 'imports/p/model.glb': 'model', 'imports/p/source.stp': 'originals', 'imports/q/underlay.json': 'model', 'imports/q/underlay.bin': 'model', 'imports/q/source.png': 'model', 'imports/q/source.pdf': 'originals' }, 'no import report: it names folders of this computer');
+}));
+test('items: ids put together in code, parts inside parts, and two names that would become one', () => using(async (a, b, out) => {
+  write(a, { 'projects/x/model.js': "place('chair-' + k); place('desk'); place('desk-2'); getObjectByName('desk')", 'library/items/chair-oak/model.js': 'o', 'library/items/desk/model.js': "place('lamp')", 'library/items/desk-2/model.js': 'two', 'library/items/lamp/model.js': 'their lamp' });
+  assert.deepEqual(itemsOf(a, 'projects/x'), ['chair-oak', 'desk', 'desk-2', 'lamp']);
+  write(b, { 'library/items/desk/model.js': "place('lamp')", 'library/items/lamp/model.js': 'my lamp', 'library/items/chair-oak/item.json': '{}' });
+  const l = await look(b, await pack(a, 'projects/x')); assert.deepEqual(Object.fromEntries(l.items.map(i => [i.id, i.state])), { 'chair-oak': 'other', desk: 'other', 'desk-2': 'new', lamp: 'other' });
+  put(b, out, l.id); const js = read(b, 'projects/x/model.js'), map = JSON.parse(/sharedItems = (.*);/.exec(js)[1]);
+  assert.ok(js.includes("getObjectByName('desk')")); assert.equal(read(b, `library/items/${map.desk}/model.js`).split('\n')[0], "place('lamp')"); assert.equal(read(b, `library/items/${map['desk-2'] || 'desk-2'}/model.js`), 'two'); assert.notEqual(map.desk, map['desk-2'] || 'desk-2');
+  assert.match(read(b, `library/items/${map.desk}/model.js`), /"lamp":"lamp-2"/);
+  assert.deepEqual(itemsOf(b, 'projects/x'), ['chair-oak-2', map.desk, map['desk-2'] || 'desk-2', 'lamp-2'].sort(), 'sharing it on takes these, not the ones it no longer uses');
+}));
+test('a name that would not open elsewhere is refused when sharing, not dropped in silence', { skip: process.platform === 'win32' && 'Windows cannot hold such a name' }, () => using(async a => {
+  write(a, { 'projects/x/model.js': "url('data/run 12:30.bin')", 'projects/x/data/run 12:30.bin': 'x' }); await assert.rejects(pack(a, 'projects/x'), /run 12:30\.bin.*rename/);
 }));

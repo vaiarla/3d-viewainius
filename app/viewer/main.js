@@ -14,7 +14,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const stage = createStage($('#stage')); window.viewer = { stage };   // for the browser console
 const T = x => stage.tr(x);
-let current = null, lists = { items: [], projects: [] }, loading = null, queued = null, lastGood = null;
+let current = null, lists = { items: [], projects: [] }, loading = null, queued = null, lastGood = null, failed = null;   // failed: the model whose build the error banner is about
 
 // ---------- tabs ----------
 function tab(name) {
@@ -28,6 +28,7 @@ function status(s) {
   fetch('/api/status', { method: 'POST', body: JSON.stringify({ ...s, at: new Date().toISOString() }, null, 2) }).catch(() => {});
 }
 function showError(e, dir) {
+  failed = dir;
   const where = whereFrom(e);
   $('#err').innerHTML = `<strong>Build failed${lastGood ? ' · still showing the last good version' : ''}</strong>\n${esc(where)}\n${esc(e.message || e)}`;
   $('#err').classList.add('on');
@@ -56,7 +57,7 @@ async function open(dir, { keepCamera = false } = {}) {
       for (const [k, v] of Object.entries(saved.moves || {})) stage.setMove(k, v, { glide: false });
       stage.setCamera(saved.cam); Object.assign(rep, stage.report());
     }
-    lastGood = dir; $('#err').classList.remove('on'); $('#empty')?.remove();
+    lastGood = dir; failed = null; $('#err').classList.remove('on'); $('#empty')?.remove();
     if (switching) markup.clear(); markup.unmeasure();
     viewbar.build(dir, keepCamera && !switching ? undefined : saved ? null : stage.model.views[0]?.key ?? '');
     buildControls(); await buildInfo(dir); await buildElements();
@@ -244,7 +245,7 @@ document.addEventListener('click', e => {
 // the model of a card on screen, built and without an error
 async function showModel(p) {
   tab('preview'); if (current !== p || lastGood !== p) fetch(`/api/open?path=${encodeURIComponent(p)}`);
-  for (let i = 0; i < 600; i++) { await new Promise(r => setTimeout(r, 100)); if (current !== p || loading) continue; if ($('#err').classList.contains('on')) throw new Error('This model has an error: correct it first'); if (lastGood === p) return; }
+  for (let i = 0; i < 600; i++) { await new Promise(r => setTimeout(r, 100)); if (current !== p || loading) continue; if (failed === p) throw new Error('This model has an error: correct it first'); if (lastGood === p) return; }
   throw new Error('The model takes too long to open');
 }
 const share = createShare({ el: $('#share'), stage, THREE, esc, toast, show: showModel });
