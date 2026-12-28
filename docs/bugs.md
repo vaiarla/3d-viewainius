@@ -196,5 +196,6 @@ Status: FIXED (0.2.33) · Severity: high · Found: 2026-12-28 (GitHub issue #28:
 - **Cause:** pictures in a GLB arrive as `ImageBitmap`. `dispose()` in `app/viewer/stage.js` freed the texture but not the picture; the browser does that late by itself, later still while hidden.
 - **Fix:** `dispose()` closes them. Same test: 0.65 GB after 36 saves.
 - **Not proven:** the 15.7 GB itself was never repeated, and it held other kinds of memory too. If it comes back: note the model, the window (hidden or not) and `footprint -p <page process>`.
+- **What remains:** with the scan itself on screen the memory still goes up and down between 1.0 and 1.6 GB, without piling up (36 saves). When a window is shown again after 24 hidden saves it was at 2.1 GB a few seconds later; not looked into. `saveThumb()` in `main.js` waits for a drawn frame, so the card pictures of all those saves may be made at once.
 - **Tried, no effect:** freeing a build that failed halfway. Models with thousands of repeated parts do not grow.
 - **Test:** `app/test/contract.test.mjs` (BUG-028) checks that the line is there, not the memory.
