@@ -15,6 +15,12 @@ test('old section sliders and doors that stand still are found', () => {
   assert.deepEqual(ids("run([{ a: 1, kind: 'door' }]);"), ['moving-parts']);
   assert.deepEqual(ids(SECTION + 'const frontDoor = 1;'), ['section', 'moving-parts']);
 });
+test('a play toggle of its own is found, plain motion and a timeline are not', () => {
+  const PLAY = "toggle('play', 'Play the flood', false, on => { play = on; }); onFrame(dt => { hour += dt; });";
+  assert.deepEqual(ids(PLAY), ['timeline']);
+  assert.deepEqual(ids("toggle('flow', 'Show the water moving', false, on => {}); onFrame(dt => {});"), []);
+  assert.deepEqual(ids(PLAY + "timeline('storm', 'Flood', { end: 6 }, h => {});"), []);
+});
 test('no false alarm: other sliders, comments, addresses, doors that already open', () => {
   assert.deepEqual(ids("slider('height', 'Height', {}, v => {}); const indoor = 1, outdoor = 2;"), []);
   assert.deepEqual(ids("// the door is here\n/* clippingPlanes\n slider( */ box();"), []);

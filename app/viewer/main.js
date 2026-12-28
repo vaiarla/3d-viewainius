@@ -5,6 +5,7 @@ import { createMarkup } from './markup.js';
 import { createNapkin } from './napkin.js';
 import { createCards } from './cards.js';
 import { createViewbar } from './viewbar.js';
+import { createTimeline } from './timeline.js';
 import { modelGLB } from './export.js';
 import { THREE } from './three.js';
 
@@ -49,7 +50,8 @@ async function open(dir, { keepCamera = false } = {}) {
     if (saved?.dir === dir) {
       if (saved.lang) stage.setLang(saved.lang);
       for (const [k, v] of Object.entries(saved.layers || {})) stage.setLayer(k, v);
-      for (const [k, v] of Object.entries(saved.controls || {})) await stage.setControl(k, v);
+      const late = k => stage.model.controls.some(c => c.key === k && c.type === 'timeline');   // last: a choice may give its timeline another length
+      for (const [k, v] of Object.entries(saved.controls || {}).sort(([a], [b]) => late(a) - late(b))) await stage.setControl(k, v);
       for (const [k, v] of Object.entries(saved.moves || {})) stage.setMove(k, v, { glide: false });
       stage.setCamera(saved.cam); Object.assign(rep, stage.report());
     }
@@ -120,7 +122,8 @@ $('#elements').addEventListener('click', e => { const b = e.target.closest('[dat
 
 // ---------- neutral controls, generated from what the model declares ----------
 // Cards the user arranges (cards.js): Layers, Options, Sliders, and Info when it was dragged away from the right column. A card with nothing in it is hidden.
-const cards = createCards($('#controls'), $('#info'));
+const cards = createCards($('#controls'), $('#info'), $('#timeline'));
+const timeline = createTimeline({ el: $('#timeline'), stage, esc, toast }); stage.onTime = () => timeline.move();
 const GROUPS = { model: '3D model', plans: '2D plans', notes: 'Annotations' };
 function buildControls() {
   const m = stage.model, el = $('#controls');
@@ -135,11 +138,11 @@ function buildControls() {
   const ctl = c => c.type === 'toggle' ? box(`data-c="${esc(c.key)}"`, T(c.name))
     : c.type === 'choice' ? `<div class="gh">${esc(T(c.name))}</div><div class="g">${c.options.map(([k, n]) => `<button class="cbx rd" data-c="${esc(c.key)}" data-val="${esc(k)}"><i></i>${esc(T(n))}</button>`).join('')}</div>`
     : `<div class="sl"><span class="sub">${esc(T(c.name))}</span><div class="track">${(c.range ? [0, 1] : [1]).map(i => `<input type="range" data-c="${esc(c.key)}" data-end="${i}" min="${c.min}" max="${c.max}" step="${c.step}">`).join('')}</div><output></output></div>`;
-  const options = m.controls.filter(c => c.type !== 'slider'), sliders = m.controls.filter(c => c.type === 'slider');
+  const options = m.controls.filter(c => c.type === 'toggle' || c.type === 'choice'), sliders = m.controls.filter(c => c.type === 'slider');
   const lang = m.langs.size > 1 ? `<div class="gh">Language</div><div class="chips">${[...m.langs].map(l => `<button class="chip" data-lang="${l}" aria-pressed="${stage.lang === l}">${l.toUpperCase()}</button>`).join('')}</div>` : '';
   const card = id => `<div id="${id}" class="float ctl"></div>`;
-  const info = el.querySelector('#info');   // it stays: it is filled by buildInfo
-  el.innerHTML = ['ctl-layers', 'ctl-options', 'ctl-sliders'].map(card).join(''); if (info) el.append(info);
+  const info = el.querySelector('#info'), tile = $('#timeline');   // they stay: filled by buildInfo and timeline.js
+  el.innerHTML = ['ctl-layers', 'ctl-options', 'ctl-sliders'].map(card).join(''); el.append(tile); if (info) el.append(info);
   if (filled.length) panel('ctl-layers', 'Layers', `<div class="sc">${layersHtml}</div>`, { sum: '' }); else $('#ctl-layers').hidden = true;
   if (options.length || lang) panel('ctl-options', 'Options', `<div class="sc">${options.map(ctl).join('')}${lang}</div>`, { sum: '' }); else $('#ctl-options').hidden = true;
   if (sliders.length) panel('ctl-sliders', 'Sliders', `<div class="sc">${sliders.map(ctl).join('')}</div>`, { sum: '' }); else $('#ctl-sliders').hidden = true;
@@ -163,12 +166,12 @@ function buildControls() {
 }
 // a model, a view or Claude changed a control, layer or view: update the cards and their one-line summaries
 function syncControls() {
-  const m = stage.model, el = $('#controls'); if (!m) return; viewbar.sync();
+  const m = stage.model, el = $('#controls'); if (!m) return; viewbar.sync(); const had = $('#timeline').hidden; timeline.sync(); if (had !== $('#timeline').hidden) cards.layout();
   el.querySelectorAll('[data-l]').forEach(b => b.setAttribute('aria-pressed', b.dataset.l === '__labels' ? stage.labelsOn : m.layers.get(b.dataset.l)?.visible ?? false));
   el.querySelectorAll('[data-c]').forEach(b => { const c = m.controls.find(c => c.key === b.dataset.c); if (!c) return;
     if (b.tagName === 'INPUT') { const v = c.range ? c.value : [c.min, c.value], pct = x => (x - c.min) / (c.max - c.min) * 100;
       b.value = c.range ? v[+b.dataset.end] : c.value; const t = b.parentElement;
-      t.style.setProperty('--lo', pct(v[0]) + '%'); t.style.setProperty('--hi', pct(v[1]) + '%');
+      t.style.setProperty('--lo', pct(c.range ? v[0] : v[1]) + '%'); t.style.setProperty('--hi', c.range ? pct(v[1]) + '%' : '100%');   // one handle: filled up to it
       t.nextElementSibling.textContent = c.format ? c.format(c.value) : c.value; }
     else b.setAttribute('aria-pressed', c.type === 'toggle' ? c.value : c.value === b.dataset.val); });
   const sum = (id, html) => { const s = $(`#${id} .ph em`); if (s) s.innerHTML = html; };
@@ -199,6 +202,7 @@ addEventListener('keydown', e => { if (e.target.closest('input') || e.metaKey ||
   if (napkin.isOpen()) { if (e.key === 'n' || e.key === 'Escape') napkin.toggle(); return; }   // the sheet covers the model: its keys only
   if (e.key === 'n') napkin.toggle();
   if (!$('#preview').classList.contains('on')) return;
+  if (e.key === ' ' && !e.target.closest('button,a,select,textarea') && timeline.toggle()) e.preventDefault();
   if (e.key === 'f') viewbar.fit(); if (e.key === '0') viewbar.home(); if (e.key === 'x') viewbar.toggle('section'); if (e.key === 'T') viewbar.toggle('display'); if (e.key === 'E') viewbar.toggle('explode');
   if (e.key === 'Escape' && (!menu.hidden ? (hideMenu(), true) : viewbar.close())) return;
   if (['s', 'v', 'm', 'd', 'h', 'i', 'z', 'o', 'Escape'].includes(e.key)) markup.key(e); });
