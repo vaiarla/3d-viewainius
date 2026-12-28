@@ -5,6 +5,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { pluginList, installPlugin, importFile, importNotes, newProject, freeId, importing, elements, measure } from './imports.mjs';
 import { connect, refresh } from './claude-plugin.mjs';
@@ -14,6 +15,7 @@ import { APP, ASSETS, SUPPORT, PORT, DEFAULT_WS, DONATE_URL, VERSION, RELEASES_P
 import { mcpHandler } from './mcp.mjs';
 import { findTool, openUrl, claudeSessions, activateApp, reveal, openTerminal, openClaudeInstaller, isSystemFolder, insideAppBundle, INSTALLED_APP, INSTALLER_EXT, CLAUDE_INSTALL } from './platform.mjs';
 import { brewUpdate } from './updates.mjs';
+import { EXT as SHARED, plan as sharePlan, pack, saveTo, look as lookShared, put as putShared, forget } from './share.mjs';
 
 let WS, OUT, wsWatch = null;   // set by useWorkspace(); the wizard can switch it
 let lastClaude = null;          // when Claude Code last used the tools (shown in the setup panel)
@@ -157,6 +159,7 @@ async function askViewer(msg, ms = VIEWER_ANSWER_MS) {
 }
 function setOpen(p) { current = p; fs.writeFileSync(path.join(OUT, 'state.json'), JSON.stringify({ open: p }, null, 2)); send({ type: 'open', path: p }); }
 
+const DOWNLOADS = process.env.VIEWAINIUS_DOWNLOADS || path.join(os.homedir(), 'Downloads');
 function list() {
   const scan = (dir, kind) => {
     const abs = path.join(WS, dir); if (!fs.existsSync(abs)) return [];
@@ -396,6 +399,25 @@ http.createServer(async (req, res) => {
       try { const r = await importFile({ WS, OUT, buf, name, target: u.searchParams.get('target'), to: u.searchParams.get('to'), send });
         send({ type: 'import', name, stage: 'done', result: r }); return json(res, 200, r); }
       catch (e) { send({ type: 'import', name, stage: 'error', error: e.message }); return json(res, 422, { error: e.message }); }
+    }
+    // ---- one file for somebody else (share.mjs), and opening one: first what is in it, then the user's yes ----
+    if (p === '/api/share' || p === '/api/share/save') {
+      const rel = u.searchParams.get('path') || '', saved = (name, ext, data) => { const file = saveTo(DOWNLOADS, name, ext, data); if (!process.env.VIEWAINIUS_DOWNLOADS) reveal(file); return json(res, 200, { ok: true, file, name: path.basename(file), bytes: data.length }); };
+      try {
+        if (p === '/api/share/save' && req.method === 'POST') { const type = u.searchParams.get('type'); if (!['glb', 'png'].includes(type)) throw new Error('only glb and png'); return saved(u.searchParams.get('name') || 'model', `.${type}`, await body(req)); }
+        if (!/^(library\/items|projects)\/[^/.][^/]*$/.test(rel) || !inside(WS, rel) || !fs.existsSync(path.join(WS, rel, 'model.js'))) throw new Error('can only share a library item or a project');
+        if (importing(rel)) throw new Error('it is still importing: share it when that is done');
+        const about = sharePlan(WS, rel); if (req.method !== 'POST') return json(res, 200, about);
+        return saved(about.name, SHARED, await pack(WS, rel, { version: VERSION, extras: (u.searchParams.get('extras') || '').split(',').filter(k => ['originals', 'notes', 'extra'].includes(k)) }));
+      } catch (e) { return json(res, 422, { error: e.message }); }
+    }
+    if (p.startsWith('/api/shared') && req.method === 'POST') {
+      const id = u.searchParams.get('id');
+      try {
+        if (p === '/api/shared') return json(res, 200, await lookShared(WS, await body(req, 1.5e9)));
+        if (p === '/api/shared/cancel') { forget(id); return json(res, 200, { ok: true }); }
+        if (p === '/api/shared/open') { const r = putShared(WS, OUT, id); setOpen(r.path); return json(res, 200, r); }
+      } catch (e) { return json(res, 422, { error: e.message }); }
     }
     if (p === '/api/context') {   // text for Claude Code; ?consume=1 only returns it once (used by the prompt hook)
       const c = u.searchParams.get('consume') === '1', txt = importNotes(OUT, c) + napkinText(c) + elementText(c) + contextText(c) + (c ? upgradesText(true) : '');

@@ -96,6 +96,7 @@ export async function importFile(o) {
 async function importInto({ WS, OUT, buf, name, target, to, send, hold }) {
   const env = { ...process.env, VIEWAINIUS_WORKSPACE: WS };
   const ext = path.extname(name).toLowerCase(), kind = KIND[ext];
+  if (ext === '.vwns') throw new Error('a shared model is opened by the user: ask them to drop it on the app window, where the app asks first');
   if (!kind) throw new Error(`can't import ${ext || 'this file'} yet: drop ${ACCEPTS.join(' ')}`);
   const base = slug(path.basename(name, ext));
   const say = (stage, extra = {}) => send({ type: 'import', name, stage, ...extra });

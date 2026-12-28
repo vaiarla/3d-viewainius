@@ -45,6 +45,8 @@ and why it does not fit before building another.
 |---|---|
 | Geometry in a model | `kit.js` helpers (box, bb, pipe, run, disc, dome, tex, face, bake) |
 | What an update replaces in older models (told to Claude, once per model) | `UPGRADES` in `app/upgrades.mjs`: add an entry when a new feature makes old model code needless |
+| One file of a project or item with the library items it uses, and opening one safely | `pack()`, `look()`, `put()` in `app/share.mjs` (`/api/share`, `/api/shared`); its windows: `viewer/share.js` |
+| Save a file in Downloads, never over another | `saveTo()` in `app/share.mjs` |
 | Save the open model as a GLB file for another program | `modelGLB()` in `export.js` (`/api/export`, Claude's `export_glb`, `bin/viewer export`) |
 | Which outside engineering tools Claude offers, with licence limits | `claude-plugin/skills/3d-viewainius/tools.md`; when to offer: its `SKILL.md` |
 | Anything a model can call | `ctx` in `stage.js`; documented in `model.d.ts` and the plugin's `SKILL.md` (a test keeps them in step) |

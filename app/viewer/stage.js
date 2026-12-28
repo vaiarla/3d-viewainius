@@ -174,7 +174,8 @@ export function createStage(el, { base = '/ws/' } = {}) {
       warn: msg => m.warnings.push(`${dir}: ${msg}`),
       onFrame: f => m.frames.push(f),
       // place a library item: await ctx.place('brake-disc-caliper', { at: [x, y, z], rot: 90, params: {...} })
-      place: async (id, { at = [0, 0, 0], rot = 0, params: p = {}, layer: lk = 'main', labels: lb = false, name } = {}) => {
+      place: async (key, { at = [0, 0, 0], rot = 0, params: p = {}, layer: lk = 'main', labels: lb = false, name } = {}) => {
+        const id = mod.sharedItems && Object.hasOwn(mod.sharedItems, key) ? mod.sharedItems[key] : key;   // another name here for an item that came with a shared model (share.mjs)
         const g = new THREE.Group(); g.name = name || id; g.userData.item = id; g.position.set(...at); g.rotation.y = rot * Math.PI / 180;
         layer(lk).add(g); m.items.push(id);
         await buildInto(m, g, `library/items/${id}`, stamp, { top: false, params: p, labels: lb }); return g;
