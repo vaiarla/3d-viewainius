@@ -3,6 +3,9 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.33 — 2026-12-28
+- **Much less memory in long sessions.** With the window hidden, every save of a model that has pictures in it (a room scan, an imported GLB) could keep the old pictures for a while, over 100 MB each time. They are now let go at once.
+
 ## 0.2.32 — 2026-12-28
 - **Share a model.** Right-click a card, then "Share…". Save the whole model as one `.vwns` file for someone with 3D Viewainius, the shape as a GLB file for other 3D programs, or a picture. It goes to your Downloads folder.
 - A `.vwns` file takes along the library items the model uses. Work logs, original drawings and files the model does not load stay out unless you tick them.

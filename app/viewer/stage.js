@@ -221,7 +221,7 @@ export function createStage(el, { base = '/ws/' } = {}) {
     root.traverse(o => {
       if (o.isCSS2DObject && o.element?.parentNode) o.element.parentNode.removeChild(o.element);
       o.geometry?.dispose();
-      (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach(mt => { Object.values(mt).forEach(v => v?.isTexture && v.dispose()); mt.dispose(); });
+      (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach(mt => { Object.values(mt).forEach(v => { if (v?.isTexture) { v.dispose(); v.image?.close?.(); } }); mt.dispose(); });   // close: a picture from a GLB is an ImageBitmap, which the browser frees late by itself (BUG-028)
     });
   }
 
