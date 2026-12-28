@@ -7,6 +7,7 @@ Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 - **A timeline for models that play over time**, such as a flood or a day of sun. A tile above the bottom bar shows the moment in large text, with real dates when the model knows them. Play and pause (Space), change the speed, drag along the time scale or scroll over the tile. Drag the tile where you want it.
 - Motion that only repeats, such as air or water in a pipe, keeps its checkbox and gets no tile.
 - Older models with a play checkbox of their own: Claude offers once to change them.
+- A slider with one handle is orange up to the handle, no longer behind it.
 
 ## 0.2.30 — 2026-12-28
 - **Reset is easier to find.** The button at the top right turns orange when there is something to take back: a cut, parts pulled apart or hidden, an open door, a changed display.

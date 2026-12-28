@@ -170,7 +170,7 @@ function syncControls() {
   el.querySelectorAll('[data-c]').forEach(b => { const c = m.controls.find(c => c.key === b.dataset.c); if (!c) return;
     if (b.tagName === 'INPUT') { const v = c.range ? c.value : [c.min, c.value], pct = x => (x - c.min) / (c.max - c.min) * 100;
       b.value = c.range ? v[+b.dataset.end] : c.value; const t = b.parentElement;
-      t.style.setProperty('--lo', pct(v[0]) + '%'); t.style.setProperty('--hi', pct(v[1]) + '%');
+      t.style.setProperty('--lo', pct(c.range ? v[0] : v[1]) + '%'); t.style.setProperty('--hi', c.range ? pct(v[1]) + '%' : '100%');   // one handle: filled up to it
       t.nextElementSibling.textContent = c.format ? c.format(c.value) : c.value; }
     else b.setAttribute('aria-pressed', c.type === 'toggle' ? c.value : c.value === b.dataset.val); });
   const sum = (id, html) => { const s = $(`#${id} .ph em`); if (s) s.innerHTML = html; };
