@@ -1,0 +1,23 @@
+# Design system
+
+Rules for everything the app draws. Read before any interface change; mockups follow them too.
+
+## Text
+- **No all caps, anywhere** (owner, 2026-12-28: banned). Not by `text-transform`, not by small caps, not typed that way.
+  Titles are in sentence case: "Flood in the wadi". Only real abbreviations keep their capitals (DWG, STEP, EN).
+  `app/test/design.test.mjs` fails when a style brings capitals back.
+- Titles stand out by size, weight and colour:
+
+| Level | Where | Style |
+|---|---|---|
+| Heading | sections of the Library and Projects tabs (`h2`) | 15 px, semibold, `--ink`; the first letter is made a capital, categories are often stored in lowercase |
+| Panel title | Layers, Options, Info (`.ph`) | 13 px, semibold, `--ink` |
+| Group title in a panel | Ground, Layout, Saved views (`.gh`) | 12 px, semibold, orange: `--acc` in light, `--acc2` in dark |
+| Text | everything else | 12 to 13 px, regular, `--ink`; secondary text `--mid` |
+
+## Colours
+- Only the CSS variables at the top of `app/viewer/index.html`. No new colours.
+
+## Choices
+- One of several: radio buttons, one per line (`.cbx.rd`). On or off: a checkbox (`.cbx`). The whole line is clickable; long text wraps to the left.
+- A button that takes something back (Reset) is filled orange while there is something to take back, and grey otherwise.

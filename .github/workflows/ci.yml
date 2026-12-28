@@ -17,4 +17,5 @@ jobs:
         with: { node-version: 26, cache: npm, cache-dependency-path: app/package-lock.json }
       - run: npm ci
       - run: npx eslint .
-      - run: node --test test/
+      # interrupted after 3 minutes (a normal run takes seconds): node then names the file that hangs. --test-timeout alone does not end one that stays open (BUG-021)
+      - run: timeout -s INT -k 20 180 node --test test/

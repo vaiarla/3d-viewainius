@@ -151,7 +151,9 @@ Status: OPEN · Severity: low · Found: 2026-12-23 (pull request #25, run 513263
 - **Not repeated:** 5 full runs and 18 runs of `plugin.test.mjs` under load on the owner's Mac all ended.
 - **Cause:** not known. The log does not name a test: either `platform.test.mjs` did not exit, or `plugin.test.mjs`, which comes next, did not end.
 - **Why it matters:** if it is the test of `bridge.sh`, the connection to Claude could hang for a user too.
-- **Direction:** when it comes back, run with `--test-timeout` so that the log names the test.
+- **Second time (2026-12-28, pull request #29, run 52358416138):** the same place. Both times GitHub found two `node` processes left and no `sh` or `curl`, so `bridge.sh` itself was not running any more. The process numbers fit `platform.test.mjs` or `plugin.test.mjs`, not clearly one of them.
+- **Not repeated on Linux either:** 12 full runs, 5 of `platform` and 8 of `plugin` alone, in Docker with Node 26.15.1.
+- **Now:** `ci.yml` interrupts the run after 3 minutes, and node then prints which file was still running (tried with a file that stays open and a test that never ends). `--test-timeout` ends neither. The cause is still open: read the name in the log of the next one.
 
 ## BUG-022 — The published 0.2.28 disk image does not open, and the update button hid the reason
 Status: FIXED in 0.2.29 · Severity: high · Found: 2026-12-24 (owner: the button downloaded the .dmg instead of an update)
@@ -161,3 +163,9 @@ Status: FIXED in 0.2.29 · Severity: high · Found: 2026-12-24 (owner: the butto
 - **Cause of the silence:** `doUpdate()` in `server.mjs` ignored the result and the output of `brew upgrade`.
 - **Fix:** `mac/check-dmg.sh` opens the image, compares the app and starts it; `mac/release.sh` stops when that fails (the damage itself can come back, a damaged release cannot pass). `app/updates.mjs` keeps Homebrew's message in the log and shows it; no download after a failure.
 - **Tests:** `updates.test.mjs`; `mac/check-dmg.sh` refuses the damaged 0.2.28 file.
+
+## BUG-023 — A choice whose keys are numbers shows nothing selected after Claude sets it
+Status: OPEN · Severity: low · Found: 2026-12-28
+- **Symptom:** with `choice('flood', …, [['0', 'None'], ['50', '1-in-50-year']])`, `bin/viewer control flood 50` leaves every line of that group unselected. A click by the user works.
+- **Cause:** the `control` message in `app/viewer/main.js` turns "50" into a number, and `syncControls()` compares it with the text "50". The model's own function gets the number too.
+- **Why open:** found while restyling the Options panel, not part of that change. **Test:** none yet (needs a browser).

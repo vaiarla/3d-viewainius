@@ -133,7 +133,7 @@ function buildControls() {
   const filled = [...groups].filter(([, rows]) => rows.length);
   const layersHtml = filled.map(([g, rows]) => (filled.length > 1 ? `<div class="gh">${esc(GROUPS[g] || g)}${rows.length > 2 ? `<span><button data-all>all</button>·<button data-none>none</button></span>` : ''}</div>` : '') + `<div class="g">${rows.join('')}</div>`).join('');
   const ctl = c => c.type === 'toggle' ? box(`data-c="${esc(c.key)}"`, T(c.name))
-    : c.type === 'choice' ? `<div class="gh">${esc(T(c.name))}</div><div class="chips">${c.options.map(([k, n]) => `<button class="chip" data-c="${esc(c.key)}" data-val="${esc(k)}">${esc(T(n))}</button>`).join('')}</div>`
+    : c.type === 'choice' ? `<div class="gh">${esc(T(c.name))}</div><div class="g">${c.options.map(([k, n]) => `<button class="cbx rd" data-c="${esc(c.key)}" data-val="${esc(k)}"><i></i>${esc(T(n))}</button>`).join('')}</div>`
     : `<div class="sl"><span class="sub">${esc(T(c.name))}</span><div class="track">${(c.range ? [0, 1] : [1]).map(i => `<input type="range" data-c="${esc(c.key)}" data-end="${i}" min="${c.min}" max="${c.max}" step="${c.step}">`).join('')}</div><output></output></div>`;
   const options = m.controls.filter(c => c.type !== 'slider'), sliders = m.controls.filter(c => c.type === 'slider');
   const lang = m.langs.size > 1 ? `<div class="gh">Language</div><div class="chips">${[...m.langs].map(l => `<button class="chip" data-lang="${l}" aria-pressed="${stage.lang === l}">${l.toUpperCase()}</button>`).join('')}</div>` : '';
@@ -174,8 +174,8 @@ function syncControls() {
   const sum = (id, html) => { const s = $(`#${id} .ph em`); if (s) s.innerHTML = html; };
   const on = sel => { const all = [...el.querySelectorAll(sel)]; return `<small>${all.filter(b => b.getAttribute('aria-pressed') === 'true').length}/${all.length} on</small>`; };
   sum('ctl-layers', on('.cbx[data-l]'));
-  const toggles = el.querySelectorAll('#ctl-options .cbx[data-c]').length;
-  sum('ctl-options', toggles ? on('#ctl-options .cbx[data-c]') : '');
+  const toggles = '#ctl-options .cbx[data-c]:not(.rd)';   // a choice always has one on: it does not count
+  sum('ctl-options', el.querySelector(toggles) ? on(toggles) : '');
   sum('ctl-sliders', `<small>${m.controls.filter(c => c.type === 'slider').length}</small>`);
 }
 // Claude or bin/viewer switched the view

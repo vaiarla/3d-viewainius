@@ -3,6 +3,11 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.30 — 2026-12-28
+- **Reset is easier to find.** The button at the top right turns orange when there is something to take back: a cut, parts pulled apart or hidden, an open door, a changed display.
+- **Options are a tidy list.** Choices in the Options panel are radio buttons, one per line, instead of buttons of different widths. Click anywhere on the line.
+- **No more all caps.** Titles in panels and lists are in normal letters and stand out by size, weight and colour.
+
 ## 0.2.29 — 2026-12-24
 - **The Mac download works again.** The disk image of 0.2.28 was damaged: macOS could not open it, and the update button downloaded it again and again. Everything new in 0.2.28 is in this version.
 - **A failed update tells you why.** When Homebrew cannot install the new version, the app shows the reason. It no longer starts a download in your browser without an explanation.
