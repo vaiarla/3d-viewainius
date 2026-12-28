@@ -48,3 +48,7 @@ test('large meshes get a BVH after loading, from a pinned three-mesh-bvh in the 
   assert.match(html, /"three-mesh-bvh": "\/app\/node_modules\/three-mesh-bvh\/build\/index\.module\.js"/);
   assert.match(stage, /scene\.add\(model\.root\); setTimeout\(\(\) => speedUpPicking\(next\.root\)\)/);
 });
+test('the pictures of an old model are closed when it is replaced (BUG-028)', () => {
+  const free = stage.slice(stage.indexOf('function dispose(root)'), stage.indexOf('// ---------- fitting the shared look'));
+  assert.match(free, /isTexture\) \{ v\.dispose\(\); v\.image\?\.close\?\.\(\); \}/); assert.match(stage, /scene\.remove\(old\.root\); dispose\(old\.root\)/);
+});

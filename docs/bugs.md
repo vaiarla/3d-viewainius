@@ -189,3 +189,12 @@ Status: OPEN · Severity: low · Found: 2026-12-28 (code review)
 Status: OPEN · Severity: low · Found: 2026-12-28 (code review)
 - **Symptom:** the Share window does not list such an item, and the project fails to build for the person who gets the file. None of the owner's projects do this.
 - **Cause:** `placed()` in `app/share.mjs` reads the ids in `model.js` (whole, or as the start of a text: `'chair-' + kind`). **Way around:** write the ids in `model.js`; the skill says so. **Test:** none.
+
+## BUG-028 — Memory grows with every save while the window is hidden
+Status: FIXED (0.2.33) · Severity: high · Found: 2026-12-28 (GitHub issue #28: 15.7 GB after about 8 hours)
+- **Symptom:** the page process of the Mac app grows while Claude saves a model that has pictures in it, and shrinks again some time after the last save. Measured with a 13 MB room scan and a hidden window: 0.6 GB to 2.0 and 2.7 GB in 18 saves. Visible window: flat.
+- **Cause:** pictures in a GLB arrive as `ImageBitmap`. `dispose()` in `app/viewer/stage.js` freed the texture but not the picture; the browser does that late by itself, later still while hidden.
+- **Fix:** `dispose()` closes them. Same test: 0.65 GB after 36 saves.
+- **Not proven:** the 15.7 GB itself was never repeated, and it held other kinds of memory too. If it comes back: note the model, the window (hidden or not) and `footprint -p <page process>`.
+- **Tried, no effect:** freeing a build that failed halfway. Models with thousands of repeated parts do not grow.
+- **Test:** `app/test/contract.test.mjs` (BUG-028) checks that the line is there, not the memory.
