@@ -97,6 +97,7 @@ section{position:absolute;inset:0;display:none}section.on{display:block}
 .chip.go{background:var(--acc2);border-color:var(--acc2);color:var(--acc2ink);font-weight:600}
 .chip[data-l][aria-pressed=true],.chip[data-lang][aria-pressed=true]{background:var(--acc2);border-color:var(--acc2);color:var(--acc2ink)}
 
+#upline{left:264px;right:366px;top:12px;min-width:240px;max-width:600px;margin:0 auto;padding:9px 10px 9px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}   /* between the panels and the view bar */#upline[hidden]{display:none}#upline .t{flex:1 1 220px}#upline b{display:block;font-weight:600;font-size:13px}#upline span{color:var(--mid);font-size:12px}#upline .hbtn{flex:none}
 #err{left:12px;right:12px;bottom:12px;padding:10px 12px;border-color:var(--bad);display:none;font:12px/1.45 var(--mono);color:var(--ink);max-height:40%;overflow:auto;white-space:pre-wrap}
 #err.on{display:block}#err.on~#hint{display:none}#err strong{color:var(--bad);font-family:var(--f)}
 #controls .sub{font-size:11.5px;color:var(--mid);margin:0 2px 0 4px}
@@ -193,6 +194,7 @@ h2{font-size:15px;font-weight:600;margin:18px 0 8px}h2:first-of-type{margin-top:
     <div id="stage"><div id="empty">Open an item from the Library or a project,<br>or ask Claude Code to open one.</div></div>
     <div id="controls"><div id="timeline" class="float ctl" hidden></div></div>
     <div id="right"><div id="righttop"><div id="viewbar" class="float"></div><div id="viewpanel" class="float" hidden><div></div></div><div id="cube" hidden></div><div id="info" class="float ctl"></div></div><div id="elements" class="float" hidden></div></div>
+    <div id="upline" class="float" role="status" hidden></div>
     <div id="err" class="float"></div>
     <div id="markbar" class="float"></div><div id="tray" class="float"></div>
     <div id="hint"><span id="ver"></span><span id="keys"></span></div>

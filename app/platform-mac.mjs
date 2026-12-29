@@ -77,8 +77,8 @@ function openTerminalScript(scriptFile, body) {
   execFile('/usr/bin/open', [scriptFile]);
 }
 const shq = s => `'${String(s).replace(/'/g, `'\\''`)}'`;   // one shell word, whatever the text holds ($, backticks, spaces, quotes)
-/** Open a terminal window in a folder, running a command. supportDir: where the script file goes. */
-export const openTerminal = (dir, command, supportDir) => openTerminalScript(path.join(supportDir, 'Open Claude in workspace.command'), `cd ${shq(dir)} && exec ${shq(command)}`);
+/** Open a terminal window in a folder, running a command. supportDir: where the script file goes. args: single lines without double quotes. */
+export const openTerminal = (dir, command, supportDir, args = []) => openTerminalScript(path.join(supportDir, 'Open Claude in workspace.command'), `cd ${shq(dir)} && exec ${[command, ...args].map(shq).join(' ')}`);
 /** Open a terminal window that runs Anthropic's own installer, in plain sight. */
 export const openClaudeInstaller = supportDir => openTerminalScript(path.join(supportDir, 'Install Claude Code.command'), `echo "3D Viewainius: installing Claude Code with Anthropic's installer:"\necho "  ${CLAUDE_INSTALL}"\necho\n${CLAUDE_INSTALL}\necho\necho "When it says it is installed, go back to 3D Viewainius. To sign in, type: claude"`);
 /** Folders that must never become the workspace: the home folder, anything above it, and system folders. */

@@ -122,8 +122,8 @@ function openBatch(file, lines) {
   fs.writeFileSync(file, ['@echo off', 'chcp 65001 >nul', ...lines, ''].join('\r\n')); start(EXPLORER, [file]);
 }
 const batch = s => String(s).replace(/%/g, '%%');   // inside quotes, % is the only character a batch file still reads
-/** Open a terminal window in a folder, running a command. supportDir: where the script file goes. */
-export const openTerminal = (dir, command, supportDir) => openBatch(path.join(supportDir, 'Open Claude in workspace.cmd'), [`cd /d "${batch(dir)}"`, `"${batch(command)}"`]);
+/** Open a terminal window in a folder, running a command. supportDir: where the script file goes. args: single lines without double quotes. */
+export const openTerminal = (dir, command, supportDir, args = []) => openBatch(path.join(supportDir, 'Open Claude in workspace.cmd'), [`cd /d "${batch(dir)}"`, [command, ...args].map(a => `"${batch(a)}"`).join(' ')]);
 /** Open a terminal window that runs Anthropic's own installer, in plain sight. */
 export const openClaudeInstaller = supportDir => openBatch(path.join(supportDir, 'Install Claude Code.cmd'), [
   "echo 3D Viewainius: installing Claude Code with Anthropic's installer:", `echo   ${CLAUDE_INSTALL.replace('|', '^|')}`, 'echo.',

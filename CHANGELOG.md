@@ -3,6 +3,10 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.34 — 2026-12-29
+- **Older models tell you when they can use something new.** Open a model with a play checkbox or section sliders of its own, and a line offers the timeline or the Section button. Press **Update with Claude** and Claude starts by itself: nothing to type. A copy of the old version is kept. "Not now" hides the line for that model.
+- For this the Claude plugin asks the app every two seconds whether you pressed such a button. Restart Claude Code once after the update. With a Claude Code older than 2.1.287 the app gives you the request to paste.
+
 ## 0.2.33 — 2026-12-28
 - **Much less memory in long sessions.** With the window hidden, every save of a model that has pictures in it (a room scan, an imported GLB) could keep the old pictures for a while, over 100 MB each time. They are now let go at once.
 

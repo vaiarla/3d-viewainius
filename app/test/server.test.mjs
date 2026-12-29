@@ -292,9 +292,21 @@ test('elements: imported files are listed, a clicked one is told to Claude once,
   await fetch(`${B}/api/element`, { method: 'DELETE' }); assert.equal((await list(p)).selected, null);
 });
 test('an older model: the open one is told once to a session in the workspace, not to others', async () => {
-  const p = 'projects/old-section', dir = path.join(ws, p), hook = cwd => fetch(`${B}/api/hook`, { method: 'POST', body: JSON.stringify({ cwd }) }).then(r => r.text());
-  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'model.js'), "export default ({ slider }) => { const m = {}; m.clippingPlanes = []; slider('c', 'Cut', {}, () => {}); }");
+  const p = 'projects/old-door', dir = path.join(ws, p), hook = cwd => fetch(`${B}/api/hook`, { method: 'POST', body: JSON.stringify({ cwd }) }).then(r => r.text());
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'model.js'), 'export default () => { const door = 1; }');
   await fetch(`${B}/api/open?path=${p}`); assert.equal(await hook('/somewhere/else'), '');
-  assert.match(await hook(ws), /Section button/); assert.doesNotMatch(await hook(ws), /Section button/);
-  assert.match((await mcp('tools/call', { name: 'upgrades', arguments: {} })).result.content[0].text, /Section button/);
+  assert.match(await hook(ws), /hinge\(/); assert.doesNotMatch(await hook(ws), /hinge\(/);
+  assert.match((await mcp('tools/call', { name: 'upgrades', arguments: {} })).result.content[0].text, /hinge\(/);
+});
+test('the line on an older model: its request reaches a session in the workspace, "Not now" is remembered', async () => {
+  const p = 'projects/old-section', dir = path.join(ws, p), line = () => fetch(`${B}/api/upgrade?path=${p}`).then(r => r.json()), press = o => fetch(`${B}/api/upgrade`, { method: 'POST', body: JSON.stringify({ path: p, ...o }) });
+  const next = (id, cwd) => fetch(`${B}/api/claude/next?id=${id}&cwd=${encodeURIComponent(cwd)}`);
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'model.js'), "export default ({ slider }) => { const m = {}; m.clippingPlanes = []; slider('c', 'Cut', {}, () => {}); }");
+  const o = await line(); assert.equal(o.id, 'section');
+  assert.equal((await next('here', ws)).status, 204); await next('elsewhere', '/somewhere/else');   // both ask; nothing to do yet
+  const sent = press({ id: o.id, act: 'go', request: 'words from a page' }); let got = ''; for (let i = 0; i < 40 && !got; i++) { assert.equal((await next('elsewhere', '/somewhere/else')).status, 204); got = await (await next('here', ws)).text(); }
+  assert.equal(got, o.request, 'the text is the app\'s own'); assert.deepEqual(await (await sent).json(), { how: 'sent' }); assert.equal((await next('here', ws)).status, 204, 'once');
+  assert.equal((await press({ id: 'timeline', act: 'go' })).status, 409, 'not what this model needs');
+  for (const bad of ['projects/..', '../x', 'projects/a/b', '']) assert.equal((await fetch(`${B}/api/upgrade?path=${encodeURIComponent(bad)}`)).status, 400, bad);
+  assert.equal((await press({ id: o.id, act: 'no' })).status, 200); assert.deepEqual(await line(), {});
 });

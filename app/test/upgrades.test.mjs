@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { UPGRADES, findUpgrades, upgradeNote } from '../upgrades.mjs';
+import { UPGRADES, findUpgrades, upgradeNote, upgradeLine } from '../upgrades.mjs';
 
 const ids = code => findUpgrades(code).map(u => u.id), starter = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'starter');
 const SECTION = "o.material.clippingPlanes = [cutZ]; slider('cutz', 'Section', { min: 0, max: 5 }, v => { cutZ.constant = v; });";
@@ -30,15 +30,26 @@ test('no false alarm: other sliders, comments, addresses, doors that already ope
 test('the models a new workspace starts with need no upgrade', () => {
   for (const dir of ['items', 'projects']) for (const id of fs.readdirSync(path.join(starter, dir))) { const f = path.join(starter, dir, id, 'model.js'); if (fs.existsSync(f)) assert.deepEqual(ids(fs.readFileSync(f, 'utf8')), [], id); }
 });
-test('told once per model, a later entry is still told, and a damaged memory does no harm', () => {
+test('in the chat: told once per model, only what has no line of its own; a damaged memory does no harm', () => {
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'viewainius-up-')), seenFile = path.join(ws, 'seen.json'), once = p => upgradeNote(ws, p, { once: true, seenFile });
   try {
     for (const p of ['a', 'b']) { fs.mkdirSync(path.join(ws, p)); fs.writeFileSync(path.join(ws, p, 'model.js'), SECTION); }
-    assert.match(once('a'), /Section button[\s\S]*wait for their yes/); assert.equal(once('a'), ''); assert.match(once('b'), /Section button/, 'another model is told on its own');
-    assert.match(upgradeNote(ws, 'a'), /Section button/, 'asked for, it is told again');
-    fs.appendFileSync(path.join(ws, 'a', 'model.js'), "const door = 1;"); const later = once('a'); assert.match(later, /hinge\(/); assert.doesNotMatch(later, /Section button/);
-    fs.writeFileSync(seenFile, '{ damaged'); assert.match(once('a'), /Section button/);
+    assert.equal(once('a'), '', 'the line on the model asks this one'); assert.match(upgradeNote(ws, 'a'), /Section button[\s\S]*wait for their yes/, 'asked for, it is told');
+    for (const p of ['a', 'b']) fs.appendFileSync(path.join(ws, p, 'model.js'), 'const door = 1;');
+    const first = once('a'); assert.match(first, /hinge\([\s\S]*wait for their yes/); assert.doesNotMatch(first, /Section button/);
+    assert.equal(once('a'), ''); assert.match(once('b'), /hinge\(/, 'another model is told on its own');
+    fs.writeFileSync(seenFile, '{ damaged'); assert.match(once('a'), /hinge\(/);
     assert.equal(once('missing'), ''); assert.equal(once(null), '');
+  } finally { fs.rmSync(ws, { recursive: true, force: true }); }
+});
+test('on the model: a line for what is found without doubt, one at a time, until "Not now"', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'viewainius-line-')), write = code => fs.writeFileSync(path.join(ws, 'm', 'model.js'), code);
+  try {
+    fs.mkdirSync(path.join(ws, 'm')); write('const door = 1;'); assert.equal(upgradeLine(ws, 'm'), null, 'a word in the code is no proof');
+    write(SECTION + "toggle('play', 'Play', false, f); onFrame(f);"); assert.equal(upgradeLine(ws, 'm').id, 'section'); assert.equal(upgradeLine(ws, 'm', ['section']).id, 'timeline');
+    assert.equal(upgradeLine(ws, 'm', ['section', 'timeline']), null); assert.equal(upgradeLine(ws, 'missing'), null);
+    for (const off of [[], ['section']]) assert.doesNotMatch(upgradeLine(ws, 'm', off).request, /\bOffer\b/, 'the user said yes already');
+    for (const off of [[], ['section']]) assert.doesNotMatch(upgradeLine(ws, 'm', off).request, /["\r\n]/, 'it is also an argument in a Windows batch file');
   } finally { fs.rmSync(ws, { recursive: true, force: true }); }
 });
 test('ids are unique: the memory of what was told hangs on them', () => assert.equal(new Set(UPGRADES.map(u => u.id)).size, UPGRADES.length));
