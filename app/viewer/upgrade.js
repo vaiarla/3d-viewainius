@@ -1,7 +1,7 @@
 // The line on an older model that can use something new (app/upgrades.mjs): "Update with Claude" or "Not now".
 const post = (url, body) => fetch(url, { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
 export function createUpgradeLine({ el, esc, toast, onClaude, onSetup }) {
-  let at = null, offer = null; const sent = new Map();   // sent: model -> the offer handed to Claude, until the model no longer needs it
+  let at = null, offer = null, stopped = null; const sent = new Map();   // sent: model -> the offer handed to Claude, until the model no longer needs it
   const draw = (title, text, ...buttons) => { el.innerHTML = `<div class="t"><b>${esc(title)}</b><span>${esc(text)}</span></div>${buttons.join('')}`; el.hidden = false; };
   const button = (act, name, go) => `<button class="hbtn${go ? ' go' : ''}" data-act="${act}">${name}</button>`;
   const drawSent = () => draw('Sent to Claude', 'You can follow it in Claude Code. Claude starts when it is free.', button('claude', 'Go to Claude'), button('close', 'Close'));
@@ -28,5 +28,11 @@ export function createUpgradeLine({ el, esc, toast, onClaude, onSetup }) {
     else if (r.how === 'copy') draw('Claude Code cannot take this by itself', 'Copy the request and paste it there. After a restart of Claude Code one click is enough.', button('copy', 'Copy and go to Claude', true), button('no', 'Not now'));
     else { b.disabled = false; if (r.how !== 'setup') toast('Could not reach Claude Code: try again'); }
   };
-  return { check, hide() { at = null; el.hidden = true; } };
+  return { check, hide() { at = null; el.hidden = true; },
+    /** What Claude does now. Stopped for a while and the model still needs it (interrupted, or Claude left it as it was): offer it again. */
+    claude(state) {
+      if (state === 'working' || state === 'waiting') { clearTimeout(stopped); stopped = null; return; }
+      if (stopped || !sent.size) return;   // idle, then the session closed: still one stop
+      stopped = setTimeout(() => { stopped = null; sent.clear(); if (at) check(at); }, 8000);   // a request that waited for Claude to be free starts well within this
+    } };
 }

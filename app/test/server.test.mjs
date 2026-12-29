@@ -309,4 +309,8 @@ test('the line on an older model: its request reaches a session in the workspace
   assert.equal((await press({ id: 'timeline', act: 'go' })).status, 409, 'not what this model needs');
   for (const bad of ['projects/..', '../x', 'projects/a/b', '']) assert.equal((await fetch(`${B}/api/upgrade?path=${encodeURIComponent(bad)}`)).status, 400, bad);
   assert.equal((await press({ id: o.id, act: 'no' })).status, 200); assert.deepEqual(await line(), {});
+  const at = q => fetch(`${B}/api/upgrade?path=${q}`).then(r => r.json()), put = () => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'model.js'), "m.clippingPlanes = []; slider('c');"); };
+  const to = (await (await fetch(`${B}/api/move?path=${p}`, { method: 'POST' })).json()).path; assert.deepEqual(await at(to), {}, 'the answer moves with the model');
+  put(); assert.equal((await line()).id, 'section', 'another model with the old name is asked'); await press({ id: 'section', act: 'no' });
+  await fetch(`${B}/api/delete?path=${p}`); put(); assert.equal((await line()).id, 'section', 'and so is one after the trash');
 });

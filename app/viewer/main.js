@@ -324,6 +324,7 @@ const claude = { plugin: false, state: 'none', model: null, error: null };
 const modelName = id => { const p = String(id || '').replace(/^claude-/, '').replace(/\[.*\]$/, '').split('-').filter(x => !/^\d{6,}$/.test(x)); if (!p[0]) return '';
   const words = p.filter(x => !/^\d+$/.test(x)).map(w => w[0].toUpperCase() + w.slice(1)).join(' '), nums = p.filter(x => /^\d+$/.test(x)).join('.'); return [words, nums].filter(Boolean).join(' '); };
 function showClaude(next) {
+  if (next) upgrade.claude(next.state);
   const was = claude.state, btn = $('#claudebtn'), w0 = btn.offsetWidth; if (next) Object.assign(claude, next);
   const { plugin, state, error } = claude, name = modelName(claude.model), limit = error === 'rate_limit';
   $('#cdot').className = [plugin ? 'on' : '', ['working', 'waiting', 'error'].includes(state) ? state : ''].join(' ').trim();

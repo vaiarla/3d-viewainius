@@ -47,6 +47,8 @@ export function upgradeLine(ws, rel, off = []) {
   let source; const file = path.join(ws, rel, 'model.js'); try { source = fs.readFileSync(file, 'utf8'); } catch { return null; }
   const u = findUpgrades(source).find(u => u.line && !off.includes(u.id)); if (!u) return null;
   // one line without double quotes: it is also an argument in a Windows batch file
-  const request = `Update the model ${rel} to ${u.line.wish}. I pressed Update with Claude in 3D Viewainius, so this is my yes. What the app found in ${file}: ${u.tell.replace('Offer to ', 'So ')} First open the model in the app, then ${HOW} If the change does not fit this model, leave it as it is and tell me why.`;
+  // a folder name can come with a model from somebody else, and this is sent as the user's own words: only a plain, short one goes in
+  const plain = /^[\w.-]{1,60}$/.test(path.basename(rel)), model = plain ? `the model ${rel}` : 'the model that is open in 3D Viewainius';
+  const request = `Update ${model} to ${u.line.wish}. I pressed Update with Claude in 3D Viewainius, so this is my yes. What the app found in ${plain ? file : 'its model.js'}: ${u.tell.replace('Offer to ', 'So ')} First ${plain ? 'open the model in the app' : 'ask the app which model is open'}, then ${HOW} If the change does not fit this model, leave it as it is and tell me why.`;
   return { id: u.id, title: u.line.title, text: u.line.text, request: request.replace(/["\r\n]+/g, ' ') };
 }
