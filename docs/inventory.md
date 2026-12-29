@@ -44,7 +44,8 @@ and why it does not fit before building another.
 | Need | Use |
 |---|---|
 | Geometry in a model | `kit.js` helpers (box, bb, pipe, run, disc, dome, tex, face, bake) |
-| What an update replaces in older models (told to Claude, once per model) | `UPGRADES` in `app/upgrades.mjs`: add an entry when a new feature makes old model code needless |
+| What an update replaces in older models | `UPGRADES` in `app/upgrades.mjs`: add an entry when a new feature makes old model code needless. With `line` the viewer asks the user on the model (`viewer/upgrade.js`, `/api/upgrade`); without it Claude offers it once in the chat |
+| Give work to the open Claude Code session from a button | `createRequests()` in `app/requests.mjs` (`give(text)`), asked for by the plugin's `hooks/requests.js` (`GET /api/claude/next`). The text must be the app's own, never from a page or a model. No session: `openTerminal(dir, claude, support, [text])` |
 | One file of a project or item with the library items it uses, and opening one safely | `pack()`, `look()`, `put()` in `app/share.mjs` (`/api/share`, `/api/shared`); its windows: `viewer/share.js` |
 | Save a file in Downloads, never over another | `saveTo()` in `app/share.mjs` |
 | Save the open model as a GLB file for another program | `modelGLB()` in `export.js` (`/api/export`, Claude's `export_glb`, `bin/viewer export`) |

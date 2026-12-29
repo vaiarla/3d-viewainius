@@ -7,6 +7,7 @@ import { createCards } from './cards.js';
 import { createViewbar } from './viewbar.js';
 import { createTimeline } from './timeline.js';
 import { modelGLB } from './export.js';
+import { createUpgradeLine } from './upgrade.js';
 import { createShare } from './share.js';
 import { THREE } from './three.js';
 
@@ -63,7 +64,8 @@ async function open(dir, { keepCamera = false } = {}) {
     buildControls(); await buildInfo(dir); await buildElements();
     status({ ...rep, elements: elementNames() });
     saveThumb(dir);   // library items and projects both get a card picture
-  } catch (e) { console.error(e); showError(e, dir); buildElements(); }
+    upgrade.check(dir);
+  } catch (e) { console.error(e); showError(e, dir); upgrade.hide(); buildElements(); }
   loading = false;
   if (queued) { const q = queued; queued = null; open(q.dir, q); }
 }
@@ -248,6 +250,7 @@ async function showModel(p) {
   for (let i = 0; i < 600; i++) { await new Promise(r => setTimeout(r, 100)); if (current !== p || loading) continue; if (failed === p) throw new Error('This model has an error: correct it first'); if (lastGood === p) return; }
   throw new Error('The model takes too long to open');
 }
+const upgrade = createUpgradeLine({ el: $('#upline'), esc, toast, onClaude: goToClaude, onSetup: showSetup });
 const share = createShare({ el: $('#share'), stage, THREE, esc, toast, show: showModel });
 
 const menu = $('#menu');
@@ -321,6 +324,7 @@ const claude = { plugin: false, state: 'none', model: null, error: null };
 const modelName = id => { const p = String(id || '').replace(/^claude-/, '').replace(/\[.*\]$/, '').split('-').filter(x => !/^\d{6,}$/.test(x)); if (!p[0]) return '';
   const words = p.filter(x => !/^\d+$/.test(x)).map(w => w[0].toUpperCase() + w.slice(1)).join(' '), nums = p.filter(x => /^\d+$/.test(x)).join('.'); return [words, nums].filter(Boolean).join(' '); };
 function showClaude(next) {
+  if (next) upgrade.claude(next.state);
   const was = claude.state, btn = $('#claudebtn'), w0 = btn.offsetWidth; if (next) Object.assign(claude, next);
   const { plugin, state, error } = claude, name = modelName(claude.model), limit = error === 'rate_limit';
   $('#cdot').className = [plugin ? 'on' : '', ['working', 'waiting', 'error'].includes(state) ? state : ''].join(' ').trim();

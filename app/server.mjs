@@ -10,7 +10,8 @@ import { execFile } from 'node:child_process';
 import { pluginList, installPlugin, importFile, importNotes, newProject, freeId, importing, elements, measure } from './imports.mjs';
 import { connect, refresh } from './claude-plugin.mjs';
 import { randomUUID } from 'node:crypto';
-import { upgradeNote } from './upgrades.mjs';
+import { upgradeNote, upgradeLine } from './upgrades.mjs';
+import { createRequests } from './requests.mjs';
 import { APP, ASSETS, SUPPORT, PORT, DEFAULT_WS, DONATE_URL, VERSION, RELEASES_PAGE, RELEASES_API, CASK, workspace, scaffold, readConfig, writeConfig } from './paths.mjs';
 import { mcpHandler } from './mcp.mjs';
 import { findTool, openUrl, claudeSessions, activateApp, reveal, openTerminal, openClaudeInstaller, isSystemFolder, insideAppBundle, INSTALLED_APP, INSTALLER_EXT, CLAUDE_INSTALL } from './platform.mjs';
@@ -212,6 +213,11 @@ function codeLine(src) {
   try { const l = fs.readFileSync(path.join(WS, m[1]), 'utf8').split('\n')[+m[2] - 1] || ''; const t = l.trim(); return t.length > 160 ? t.slice(0, 157) + '…' : t; } catch { return ''; }
 }
 // ---- what an update of the app can replace in the open model (upgrades.mjs) ----
+const requests = createRequests();   // from the line on an older model to the Claude Code session
+const offFile = () => path.join(OUT, 'upgrades-off.json'), offFor = rel => { const l = readJSON(offFile())?.[rel]; return Array.isArray(l) ? l : []; };   // "Not now", per model
+function keepOff(rel, to) {   // the model moved (to) or went to the trash (null): its answers go along, and do not wait for another model with that name
+  const { [rel]: off, ...rest } = readJSON(offFile()) || {}; if (off) fs.writeFileSync(offFile(), JSON.stringify(to ? { ...rest, [to]: off } : rest, null, 2));
+}
 function upgradesText(once) { try { return upgradeNote(WS, current, { once, seenFile: path.join(OUT, 'upgrades.json') }); } catch (e) { console.error('upgrade note:', e.message); return ''; } }
 // ---- the napkin sketch (viewer/napkin.js): told to Claude once per change, like the marks ----
 const NAPKIN_INKS = 'black, red, blue, green, orange';
@@ -267,6 +273,22 @@ http.createServer(async (req, res) => {
       const here = (await claudeSessions(namedByHooks())).filter(s => s.cwd === null ? ours.has(Number(s.pid)) : forThisWorkspace(s.cwd)), s = here.find(s => s.app);
       if (s) activateApp(s.app, s.window);
       return json(res, 200, { ok: !!s, app: s ? path.basename(s.app).replace(/\.(app|exe)$/i, '') : null, running: here.length > 0 });   // running without ok: a session whose window could not be found (tmux, ssh)
+    }
+    if (p === '/api/claude/next') {   // the plugin asks for its session: did the user press a button that gives Claude work?
+      const id = u.searchParams.get('id'), text = id && forThisWorkspace(u.searchParams.get('cwd')) ? requests.next(id) : '';
+      res.writeHead(text ? 200 : 204, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); return res.end(text);
+    }
+    if (p === '/api/upgrade') {   // the line on an older model. GET: what it offers; POST { path, id, act: go | no }
+      const q = req.method === 'POST' ? JSON.parse((await body(req, 65536)).toString()) : { path: u.searchParams.get('path') };
+      if (!/^(library\/items|projects)\/[^/\\]+$/.test(q.path || '') || /\/\.+$/.test(q.path)) return json(res, 400, { error: 'not a model' });
+      const line = upgradeLine(WS, q.path, offFor(q.path)); if (req.method !== 'POST') return json(res, 200, line || {});
+      if (!line || line.id !== q.id) return json(res, 409, { error: 'this model does not need it any more' });
+      if (q.act === 'no') { fs.writeFileSync(offFile(), JSON.stringify({ ...readJSON(offFile()), [q.path]: [...offFor(q.path), line.id] }, null, 2)); return json(res, 200, { ok: true }); }
+      if (await requests.give(line.request, id => claudeBySession.get(id)?.at || 0)) return json(res, 200, { how: 'sent' });
+      const c = claudeBin(); if (!c) return json(res, 200, { how: 'setup' });
+      const ours = new Set([...claudeBySession.values()].map(s => s.pid));   // a session that does not ask: an older Claude Code or plugin
+      if ((await claudeSessions(namedByHooks())).some(s => s.cwd === null ? ours.has(Number(s.pid)) : forThisWorkspace(s.cwd))) return json(res, 200, { how: 'copy' });
+      openTerminal(WS, c, SUPPORT, [line.request]); return json(res, 200, { how: 'started' });
     }
     if (p === '/api/hook' && req.method === 'POST') {   // the plugin's prompt hook: marks and dropped files, once, only for sessions in this workspace
       let e = {}; try { e = JSON.parse((await body(req)).toString()) || {}; } catch {}
@@ -368,6 +390,7 @@ http.createServer(async (req, res) => {
       // what Claude has not read yet (drops, marks, napkin) must name the new folder
       const old = new RegExp(`${rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g');
       for (const f of ['imports.json', 'annotation.json', 'napkin.json', 'element.json'].map(n => path.join(OUT, n)).filter(fs.existsSync)) { const s = fs.readFileSync(f, 'utf8'), n = s.replace(old, () => to); if (n !== s) fs.writeFileSync(f, n); }
+      keepOff(rel, to);
       if (current === rel) { send({ type: 'moved', from: rel, to }); setOpen(to); }   // 'moved' first: the viewer keeps the marks
       return json(res, 200, { ok: true, path: to });
     }
@@ -376,7 +399,7 @@ http.createServer(async (req, res) => {
       if (!abs || !/^(library\/items|projects)\/[^/.][^/]*$/.test(rel) || !fs.existsSync(abs)) return json(res, 400, { error: 'can only trash a library item or a project' });
       const trash = path.join(WS, '.trash'); fs.mkdirSync(trash, { recursive: true });
       const dest = path.join(trash, `${path.basename(abs)}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
-      fs.renameSync(abs, dest); if (current === rel) setOpen(null);
+      fs.renameSync(abs, dest); keepOff(rel, null); if (current === rel) setOpen(null);
       return json(res, 200, { ok: true, trash: path.relative(WS, dest) });
     }
     if (p === '/api/reveal') { const abs = inside(WS, u.searchParams.get('path') || ''); if (!abs || !fs.existsSync(abs)) return json(res, 400, { error: 'bad path' }); reveal(abs); return json(res, 200, { ok: true }); }
