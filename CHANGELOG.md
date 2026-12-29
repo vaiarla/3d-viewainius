@@ -3,6 +3,12 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.35 — 2026-12-29
+- **Tiles or rows.** Library and Projects can be shown as tiles or as a list with dates. The pictures glide to their place when you switch.
+- **Sorting:** last changed (the new default), name or date added. The app remembers your choice.
+- **The folder follows the name.** A new project asks for its name first. Renaming a card (right-click) renames its folder too, and Claude is told the new one. A library item that a project uses keeps its folder. While Claude is working, a folder cannot be renamed.
+- Tiles show when a project was last changed in place of its folder name.
+
 ## 0.2.34 — 2026-12-29
 - **Older models tell you when they can use something new.** Open a model with a play checkbox or section sliders of its own, and a line offers the timeline or the Section button. Press **Update with Claude** and Claude starts by itself: nothing to type. A copy of the old version is kept. "Not now" hides the line for that model.
 - For this the Claude plugin asks the app every two seconds whether you pressed such a button. Restart Claude Code once after the update. With a Claude Code older than 2.1.287 the app gives you the request to paste.

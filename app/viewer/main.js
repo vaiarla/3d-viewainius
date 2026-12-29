@@ -8,6 +8,7 @@ import { createViewbar } from './viewbar.js';
 import { createTimeline } from './timeline.js';
 import { modelGLB } from './export.js';
 import { createUpgradeLine } from './upgrade.js';
+import { createBrowse } from './browse.js';
 import { createShare } from './share.js';
 import { THREE } from './three.js';
 
@@ -226,21 +227,10 @@ async function goToClaude() {
 }
 
 // ---------- library and projects, with a right-click menu ----------
-async function refreshLists() {
-  lists = await fetch('/api/list').then(r => r.json()).catch(() => lists);
-  const card = x => { const m = x.meta, d = m.dimensions_mm;
-    return `<button class="card${x.path === current ? ' cur' : ''}" data-open="${esc(x.path)}"><div class="im" style="${x.thumb ? `background-image:url('${x.thumb}')` : ''}">${x.thumb ? '' : x.hasModel ? 'open once to make a preview' : 'no model.js yet'}</div>
-      <div class="tx"><div class="nm">${esc(x.name)}</div><div class="sb">${esc([m.manufacturer, d && `${d.l}×${d.w}×${d.h} mm`].filter(Boolean).join(' · ') || x.id)}</div></div></button>`; };
-  const q = $('#q').value.trim().toLowerCase();
-  const items = lists.items.filter(x => !q || JSON.stringify([x.name, x.id, x.category, x.meta.manufacturer, x.meta.tags]).toLowerCase().includes(q));
-  const cats = [...new Set(items.map(x => x.category || 'other'))].sort();
-  $('#libList').innerHTML = items.length ? cats.map(c => `<h2>${esc(c)}</h2><div class="cards">${items.filter(x => (x.category || 'other') === c).map(card).join('')}</div>`).join('') : '<div class="nothing">No library items yet.</div>';
-  $('#projList').innerHTML = `<div class="cards"><button class="card new" data-new title="Start an empty project"><b>+</b><span>New project</span></button>${lists.projects.map(card).join('')}</div>`;
-}
-$('#q').oninput = refreshLists;
+async function refreshLists() { lists = await fetch('/api/list').then(r => r.json()).catch(() => lists); browse.draw(); }
+const browse = createBrowse({ library: $('#library'), projects: $('#projects'), search: $('#q'), esc, toast, reload: () => refreshLists(), state: () => ({ ...lists, current }) });
 document.addEventListener('click', e => {
   if (!e.target.closest('#menu')) hideMenu();
-  if (e.target.closest('[data-new]')) { fetch('/api/project/new', { method: 'POST' }); return; }   // the server opens it in the preview
   const c = e.target.closest('[data-open]'); if (c && !c.querySelector('input')) fetch(`/api/open?path=${encodeURIComponent(c.dataset.open)}`);
 });
 
@@ -268,7 +258,7 @@ document.addEventListener('contextmenu', e => {
     if (a === 'copy') { hideMenu(); navigator.clipboard?.writeText(`${appInfo.workspace}/${p}`).then(() => toast('Path copied'), () => toast('Could not copy the path')); }
     if (a === 'reveal') { hideMenu(); fetch(`/api/reveal?path=${encodeURIComponent(p)}`); }
     if (a === 'share') { hideMenu(); share.share(p); }
-    if (a === 'rename') { hideMenu(); renameCard(c, p, x?.name); }
+    if (a === 'rename') { hideMenu(); if (x) browse.rename(c, x); }
     if (a === 'move') { hideMenu(); const r = await fetch(`/api/move?path=${encodeURIComponent(p)}`, { method: 'POST' }).then(r => r.json()).catch(e => ({ error: e.message }));
       if (r.error) return toast(r.error);
       const lib = r.path.startsWith('library/'); tab(lib ? 'library' : 'projects'); refreshLists(); toast(`${x?.name || p} is now in ${lib ? 'the Library' : 'Projects'}`); }
@@ -276,14 +266,6 @@ document.addEventListener('contextmenu', e => {
     if (a === 'delete2') { hideMenu(); const r = await fetch(`/api/delete?path=${encodeURIComponent(p)}`).then(r => r.json()); refreshLists(); toast(r.error || `Moved to ${r.trash} (restore by moving it back)`); }
   };
 });
-function renameCard(card, p, name) {
-  const nm = card.querySelector('.nm'); const inp = document.createElement('input'); inp.value = name || ''; inp.className = 'ren';
-  nm.replaceWith(inp); inp.focus(); inp.select();
-  let gone = false;
-  const done = async save => { if (gone) return; gone = true; if (save && inp.value.trim()) await fetch(`/api/rename?path=${encodeURIComponent(p)}&name=${encodeURIComponent(inp.value.trim())}`); refreshLists(); };
-  inp.onkeydown = e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); e.stopPropagation(); };
-  inp.onblur = () => done(true); inp.onclick = e => e.stopPropagation();
-}
 // ---------- drop a file on the window: the server converts it (see app/imports.mjs) ----------
 let dragDepth = 0;
 const openTab = () => document.querySelector('[data-tab][aria-selected="true"]').dataset.tab;
@@ -453,7 +435,7 @@ function connect() {
     if (m.type === 'element-seen') { elementSent = true; drawElements(); }
     if (m.type === 'napkin-seen') napkin.consumed();
     if (m.type === 'moved' && current === m.from) { current = m.to; viewbar.moved(m.from, m.to); if (lastGood === m.from) lastGood = m.to; }   // same model, new folder: its marks stay
-    if (m.type === 'open') { tab('preview'); open(m.path); }
+    if (m.type === 'open') { if (!m.quiet) tab('preview'); open(m.path); }
     if (m.type === 'plugin') pluginEvent(m);
     if (m.type === 'workspace') { refreshLists(); setupState(); loadInfo(); }
     if (m.type === 'import' && m.stage === 'done' && m.result?.shown && m.result.path === current) open(current);   // the drop became the model: frame it

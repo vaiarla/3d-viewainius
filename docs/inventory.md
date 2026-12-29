@@ -27,7 +27,10 @@ and why it does not fit before building another.
 | Donation link | `DONATE_URL` in `paths.mjs`, handed out by `/api/setup` (`donate`); shown as the beer mug `#beer` in the top bar and in the setup panel's footer |
 | What Claude Code is doing (working, waiting, idle, error, model), per session of this workspace | `claudeEvent()`, `claudeNow()` in `server.mjs` (`POST /api/claude/event` from the plugin's hooks, `GET /api/claude/state`, `claude` messages on `/api/events`); shown by `showClaude()` in `main.js`. Every hook goes through `claude-plugin/hooks/tell-app.sh`, which passes on only session id, folder, event, model, tool name, the reason for a stop and the Claude Code process id |
 | Turn a PDF page or an oversized picture into a PNG | `rasterize()` in `platform.mjs` |
-| Start an empty project | `newProject()` in `imports.mjs` (`/api/project/new`, the + tile) |
+| Start an empty project | `newProject(WS, name)` in `imports.mjs` (`/api/project/new?name=`, the + tile) |
+| A folder name from a name the user typed | `slug()` in `app/viewer/slug.js` (server and viewer) |
+| Rename a model with its folder; what must follow when a folder changes | `POST /api/rename`; `relocated()` in `server.mjs` (also used by `/api/move`) |
+| Library and Projects: tiles, rows, sorting, a name typed in place | `createBrowse()` in `viewer/browse.js` |
 | Find an installed tool or app, show a file, open a terminal, anything that differs between Mac and Windows | `platform.mjs` (picks `platform-mac.mjs` or `platform-win.mjs`): `findTool()`, `openTerminal()`, `openClaudeInstaller()`, `sketchupApp()`, `launchApp()`, `reveal()`, `isSystemFolder()` |
 | Something only the app's own window can do (choose a folder, picture of the window) | `appWindow.postMessage()` in `main.js`; answered by `mac/main.swift` and `windows/main.cjs` |
 | Is there a newer release; install it | `updateState()`, `startUpdate()` in `server.mjs` (`/api/update`); addresses in `paths.mjs` (`RELEASES_PAGE`, `RELEASES_API`, `CASK`) |
