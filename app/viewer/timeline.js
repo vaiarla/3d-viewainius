@@ -52,29 +52,32 @@ export function ticks(c) {
 }
 
 const icon = d => `<svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">${d}</svg>`;
+const line = d => `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const SIZE = line('<rect x="1.5" y="2.5" width="11" height="9" rx="2"/><path d="M4 8.8h6"/>'), ARROW = line('<path d="M3 5l4 4 4-4"/>');
 const PLAY = icon('<path d="M4 2l8 5-8 5z"/>'), PAUSE = icon('<path d="M3 2h3v10H3zM8 2h3v10H8z"/>');
 
-export function createTimeline({ el, stage, esc, toast }) {
-  let drawn = null;   // what the scale was drawn for
+// Three sizes: full, small (one line, no scale) and folded like the other cards. folded(): was it folded; onSize: its height changed
+export function createTimeline({ el, stage, esc, toast, folded, onSize }) {
+  let drawn = null, small = localStorage.getItem('timeline') === 'small';   // drawn: what the scale was drawn for
   const now = () => stage.model?.controls.find(c => c.type === 'timeline' && c.show), $ = s => el.querySelector(s);
   // the model, the user or Claude changed something: the whole tile
   function sync() {
     const c = now(); el.hidden = !c; if (!c) { drawn = null; return; }
-    const marks = ticks(c), key = JSON.stringify([stage.model.dir, stage.lang, c.key, c.name, c.sub, c.still, c.start, c.end, marks]);
+    const marks = ticks(c), key = JSON.stringify([stage.model.dir, stage.lang, c.key, c.name, c.sub, c.still, c.start, c.end, marks, small]);
     if (key !== drawn) { drawn = key;
-      el.innerHTML = `<div class="ph"><span>${esc(stage.tr(c.name))}</span><em>${esc(stage.tr(c.sub ?? ''))}</em><output></output></div>
-        <div class="tr"><button class="play"></button><div class="ts"><div class="track"><input type="range" min="0" max="1000" step="any" aria-label="${esc(stage.tr(c.name))}"></div>
-          <div class="tm">${marks.map(m => `<i class="${m.text == null ? '' : 'b'}" style="left:${m.at * 100}%"></i>${m.text == null ? '' : `<span style="left:${m.at * 100}%">${esc(m.text)}</span>`}`).join('')}</div></div>
-          <button class="chip" data-a="speed" title="Speed"></button>${c.still ? `<button class="chip" data-a="still">${esc(stage.tr(c.still))}</button>` : ''}</div>`; }
+      el.classList.toggle('small', small); el.classList.toggle('min', !!folded());
+      const play = '<button class="play"></button>', scale = `<div class="ts"><div class="track"><input type="range" min="0" max="1000" step="any" aria-label="${esc(stage.tr(c.name))}"></div>${small ? '' : `<div class="tm">${marks.map(m => `<i class="${m.text == null ? '' : 'b'}" style="left:${m.at * 100}%"></i>${m.text == null ? '' : `<span style="left:${m.at * 100}%">${esc(m.text)}</span>`}`).join('')}</div>`}</div>`;
+      el.innerHTML = `<div class="ph"><span title="${esc(stage.tr(c.name))}">${esc(stage.tr(c.name))}</span><em>${esc(stage.tr(c.sub ?? ''))}</em>${small ? play + scale : ''}<output></output><button class="ib" data-a="size" title="${small ? 'Full size' : 'Small'}" aria-label="${small ? 'Full size' : 'Small'}">${SIZE}</button><button class="ib" data-collapse="timeline" title="Collapse or expand" aria-label="Collapse or expand"><i>${ARROW}</i></button></div>
+        ${small ? '' : `<div class="tr">${play}${scale}<button class="chip" data-a="speed" title="Speed"></button>${c.still ? `<button class="chip" data-a="still">${esc(stage.tr(c.still))}</button>` : ''}</div>`}`; }
     move();
   }
   // only the moment changed
   function move() {
-    const c = now(); if (!c || !drawn) return; const off = c.value == null, k = off ? 0 : (c.value - c.start) / (c.end - c.start), input = $('input'), [big, small] = off ? [stage.tr(c.still), ''] : moment(c, c.value);
+    const c = now(); if (!c || !drawn) return; const off = c.value == null, k = off ? 0 : (c.value - c.start) / (c.end - c.start), input = $('input'), [big, more] = off ? [stage.tr(c.still), ''] : moment(c, c.value);
     input.value = k * 1000; input.setAttribute('aria-valuetext', big); input.parentElement.style.setProperty('--lo', k * 100 + '%'); input.parentElement.classList.toggle('off', off);
-    $('output').innerHTML = `${esc(big)}${small ? ` <small>${esc(small)}</small>` : ''}`;
+    $('output').innerHTML = `${esc(big)}${more ? ` <small>${esc(more)}</small>` : ''}`;
     const b = $('.play'), want = c.playing ? 'Pause (Space)' : 'Play (Space)'; if (b.title !== want) { b.title = want; b.setAttribute('aria-label', want); b.innerHTML = c.playing ? PAUSE : PLAY; }
-    $('[data-a=speed]').textContent = `${c.speed === .5 ? '½' : c.speed}×`; $('[data-a=still]')?.setAttribute('aria-pressed', off);
+    const speed = $('[data-a=speed]'); if (speed) speed.textContent = `${c.speed === .5 ? '½' : c.speed}×`; $('[data-a=still]')?.setAttribute('aria-pressed', off);
   }
   function toggle() {
     const c = now(); if (!c) return false;
@@ -83,6 +86,7 @@ export function createTimeline({ el, stage, esc, toast }) {
   }
   el.addEventListener('click', e => { const b = e.target.closest('button'), c = now(); if (!b || !c) return;
     if (b.matches('.play')) toggle();
+    if (b.dataset.a === 'size') { if (!el.classList.contains('min')) small = !small; else $('[data-collapse]').click(); localStorage.setItem('timeline', small ? 'small' : 'full'); sync(); onSize(); }   // folded: it opens first, in the size it had
     if (b.dataset.a === 'speed') { c.speed = c.speed === 1 ? 2 : c.speed === 2 ? .5 : 1; move(); }
     if (b.dataset.a === 'still') stage.setControl(c.key, null); });
   const at = i => { const c = now(); return c.start + i.value / 1000 * (c.end - c.start); };

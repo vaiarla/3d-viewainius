@@ -25,6 +25,11 @@ Rules for everything the app draws. Read before any interface change; mockups fo
 ## Offers
 - Something the user may do with the open model is a line at the top, between the panels and the view bar (`#upline`): a title, one short sentence, one orange button, "Not now". One at a time, and never again after "Not now".
 
+## Floating tiles
+- A tile never covers another tile, the bottom bar or the right column (`cards.js` sees to it): new panels over the model go in its list `others`.
+- Resizing is by the right edge, the bottom edge and the corner; the corner shows a small mark under the mouse. A list never leaves empty space under it.
+- The arrow at the right of a header folds a tile. A second size (the timeline) is a button before the arrow.
+
 ## Lists of models
 - Two ways to show the same things are one fused switch (`.seg`) with an icon each, the active one orange. An order is a menu (`.dd`) that names the current choice.
 - Going from one to the other glides (260 ms), and not at all when the system asks for less motion.

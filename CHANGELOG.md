@@ -3,6 +3,11 @@
 What changed for someone using the app, newest first. One entry per version, at most 12 lines each.
 Why something was decided goes in `docs/devlog.md`; bugs go in `docs/bugs.md`.
 
+## 0.2.36 — 2026-12-29
+- **Tiles no longer cover each other.** Drop one on another and it moves to the nearest free place. When a tile or a panel opens, the others make room, and go back afterwards.
+- **Resize a tile:** pull its right edge, bottom edge or corner. A list grows until everything fits, without a scrollbar. Double-click an edge for the automatic size. The app remembers sizes. Info can be resized once you drag it out of the right column.
+- **The timeline has three sizes:** full, small (one line with play, slider and time) and collapsed. The play button is smaller and has more room.
+
 ## 0.2.35 — 2026-12-29
 - **Tiles or rows.** Library and Projects can be shown as tiles or as a list with dates. The pictures glide to their place when you switch.
 - **Sorting:** last changed (the new default), name or date added. The app remembers your choice.
