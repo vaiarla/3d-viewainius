@@ -8,6 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { pluginList, installPlugin, importFile, importNotes, newProject, freeId, importing, elements, measure } from './imports.mjs';
+import { slug } from './viewer/slug.js';
 import { connect, refresh } from './claude-plugin.mjs';
 import { randomUUID } from 'node:crypto';
 import { upgradeNote, upgradeLine } from './upgrades.mjs';
@@ -158,18 +159,19 @@ async function askViewer(msg, ms = VIEWER_ANSWER_MS) {
   const id = randomUUID(), done = new Promise(ok => { pendingShots.set(id, ok); setTimeout(() => ok(null), ms); });
   send({ ...msg, id }); const file = await done; pendingShots.delete(id); return file;
 }
-function setOpen(p) { current = p; fs.writeFileSync(path.join(OUT, 'state.json'), JSON.stringify({ open: p }, null, 2)); send({ type: 'open', path: p }); }
+function setOpen(p, quiet = false) { current = p; fs.writeFileSync(path.join(OUT, 'state.json'), JSON.stringify({ open: p }, null, 2)); send({ type: 'open', path: p, quiet }); }
 
 const DOWNLOADS = process.env.VIEWAINIUS_DOWNLOADS || path.join(os.homedir(), 'Downloads');
 function list() {
+  const time = (f, k) => { try { return fs.statSync(f)[k]; } catch { return 0; } };
   const scan = (dir, kind) => {
     const abs = path.join(WS, dir); if (!fs.existsSync(abs)) return [];
     return fs.readdirSync(abs, { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.'))
       .map(d => { const rel = `${dir}/${d.name}`, f = path.join(WS, rel);
         const meta = readJSON(path.join(f, kind === 'project' ? 'project.json' : kind === 'skin' ? 'skin.json' : 'item.json')) || {};
-        return { path: rel, id: d.name, name: meta.name || d.name, category: meta.category || '', meta,
+        return { path: rel, id: d.name, name: String(meta.name || d.name), category: meta.category || '', meta,
           thumb: fs.existsSync(path.join(f, 'thumb.png')) ? `/ws/${rel}/thumb.png?t=${fs.statSync(path.join(f, 'thumb.png')).mtimeMs | 0}` : null,
-          hasModel: fs.existsSync(path.join(f, 'model.js')) }; });
+          hasModel: fs.existsSync(path.join(f, 'model.js')), changed: time(path.join(f, 'model.js'), 'mtimeMs'), added: time(f, 'birthtimeMs') }; });
   };
   const items = scan('library/items', 'item'), projects = scan('projects', 'project');
   // which models use each item, so deleting one can warn and moving one can stop: its quoted id in a model.js that places items
@@ -217,6 +219,20 @@ const requests = createRequests();   // from the line on an older model to the C
 const offFile = () => path.join(OUT, 'upgrades-off.json'), offFor = rel => { const l = readJSON(offFile())?.[rel]; return Array.isArray(l) ? l : []; };   // "Not now", per model
 function keepOff(rel, to) {   // the model moved (to) or went to the trash (null): its answers go along, and do not wait for another model with that name
   const { [rel]: off, ...rest } = readJSON(offFile()) || {}; if (off) fs.writeFileSync(offFile(), JSON.stringify(to ? { ...rest, [to]: off } : rest, null, 2));
+}
+const damaged = abs => ['project.json', 'item.json'].find(n => fs.existsSync(path.join(abs, n)) && !readJSON(path.join(abs, n)));   // a json that must not be written over
+// a model got another folder: everything that names the old one follows. quiet: the user stays on the tab they are on
+function relocated(rel, to, quiet = false) {
+  const old = new RegExp(`${rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g');   // what Claude has not read yet (drops, marks, napkin)
+  for (const f of ['imports.json', 'annotation.json', 'napkin.json', 'element.json'].map(n => path.join(OUT, n)).filter(fs.existsSync)) { const s = fs.readFileSync(f, 'utf8'), n = s.replace(old, () => to); if (n !== s) fs.writeFileSync(f, n); }
+  keepOff(rel, to);
+  const said = readJSON(movedFile()) || []; fs.writeFileSync(movedFile(), JSON.stringify([...said.filter(m => m.from !== rel).map(m => m.to === rel ? { ...m, to } : m), { from: rel, to }].filter(m => m.from !== m.to)));
+  if (current === rel) { send({ type: 'moved', from: rel, to }); setOpen(to, quiet); }   // 'moved' first: the viewer keeps the marks
+}
+const movedFile = () => path.join(OUT, 'moved.json');
+function movedText(consume) {   // Claude may remember the old folder, and would make it again by saving into it
+  const l = readJSON(movedFile()) || []; if (consume && l.length) fs.rmSync(movedFile(), { force: true });
+  return l.filter(m => !fs.existsSync(path.join(WS, m.from))).map(m => `The user renamed or moved a model in 3D Viewainius: the folder ${m.from} is now ${m.to}. Use the new path; do not save into the old one.`).map(t => t + '\n').join('');
 }
 function upgradesText(once) { try { return upgradeNote(WS, current, { once, seenFile: path.join(OUT, 'upgrades.json') }); } catch (e) { console.error('upgrade note:', e.message); return ''; } }
 // ---- the napkin sketch (viewer/napkin.js): told to Claude once per change, like the marks ----
@@ -294,7 +310,7 @@ http.createServer(async (req, res) => {
       let e = {}; try { e = JSON.parse((await body(req)).toString()) || {}; } catch {}
       if (!forThisWorkspace(e.cwd)) { res.writeHead(200); return res.end(''); }
       claudeEvent({ ...e, hook_event_name: 'UserPromptSubmit' }, u.searchParams.get('v') === '2');
-      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(importNotes(OUT, true) + napkinText(true) + elementText(true) + contextText(true) + upgradesText(true));
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(movedText(true) + importNotes(OUT, true) + napkinText(true) + elementText(true) + contextText(true) + upgradesText(true));
     }
     if (p === '/api/claude/event' && req.method === 'POST') {   // the plugin's other hooks: session start and end, waiting, finished, failed
       try { claudeEvent(JSON.parse((await body(req, 65536)).toString())); } catch {}
@@ -365,11 +381,21 @@ http.createServer(async (req, res) => {
       if (!q.error) fs.writeFileSync(file, buf);
       wait(q.error ? { error: q.error } : { file, path: q.path, size_mb: Math.round(buf.length / 1e4) / 100, meshes: +q.meshes, ...(q.left && { left_out: q.left }) }); return json(res, 200, { ok: true });
     }
-    if (p === '/api/rename') {   // display name only; the folder (the id other models use) stays
-      const abs = inside(WS, u.searchParams.get('path') || ''), name = (u.searchParams.get('name') || '').trim();
-      const f = abs && ['item.json', 'project.json'].map(n => path.join(abs, n)).find(fs.existsSync) || (abs && path.join(abs, abs.includes(`${path.sep}projects${path.sep}`) ? 'project.json' : 'item.json'));
-      if (!abs || !name || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'bad path or name' });
-      const meta = readJSON(f) || { id: path.basename(abs) }; meta.name = name; fs.writeFileSync(f, JSON.stringify(meta, null, 2) + '\n'); return json(res, 200, { ok: true, name });
+    if (p === '/api/rename' && req.method === 'POST') {   // the name, and the folder with it, except for a library item that projects place by its folder name
+      const rel = u.searchParams.get('path') || '', abs = inside(WS, rel), name = (u.searchParams.get('name') || '').trim().slice(0, 120);
+      if (!abs || !name || !/^(library\/items|projects)\/[^/.][^/]*$/.test(rel) || !fs.existsSync(path.join(abs, 'model.js'))) return json(res, 400, { error: 'bad path or name' });
+      const id = path.basename(rel), home = path.dirname(rel), file = rel.startsWith('projects/') ? 'project.json' : 'item.json', bad = damaged(abs);
+      if (bad) return json(res, 409, { error: `${bad} of ${id} has a syntax error: correct it first, so nothing in it is lost` });
+      const base = slug(name, id), num = id.startsWith(base) && /^-\d+$/.test(id.slice(base.length)) && fs.existsSync(path.join(WS, home, base));   // villa-2 beside villa: both are called Villa
+      const used = list().items.find(x => x.path === rel)?.usedBy?.length, same = used || num || id.toLowerCase() === base;
+      if (!same && importing(rel)) return json(res, 409, { error: `${id} is still importing: rename it when that is done` });
+      if (!same && ['working', 'waiting'].includes(claudeNow().state)) return json(res, 409, { error: 'Claude is working and may be saving into this folder: rename it when Claude is done' });
+      const to = same ? rel : `${home}/${freeId(path.join(WS, home), base)}`, dest = path.join(WS, to);
+      if (to !== rel) fs.renameSync(abs, dest);
+      const f = path.join(dest, file), meta = { ...(readJSON(f) || {}), name }; if (file === 'item.json') meta.id = path.basename(to);
+      fs.writeFileSync(f, JSON.stringify(meta, null, 2) + '\n');
+      if (to !== rel) relocated(rel, to, true);
+      return json(res, 200, { ok: true, name, path: to });
     }
     if (p === '/api/move' && req.method === 'POST') {   // library item <-> project: renames the folder and its json, copies and deletes nothing
       const rel = u.searchParams.get('path') || '', abs = inside(WS, rel);
@@ -378,8 +404,7 @@ http.createServer(async (req, res) => {
       const usedBy = list().items.find(x => x.path === rel)?.usedBy || [];
       if (usedBy.length) return json(res, 409, { error: `${id} is used by ${usedBy.join(', ')}: it stays in the Library` });
       if (importing(rel)) return json(res, 409, { error: `${id} is still importing: move it when that is done` });
-      const metaFile = ['project.json', 'item.json'].map(n => path.join(abs, n)).find(f => fs.existsSync(f) && !readJSON(f));
-      if (metaFile) return json(res, 409, { error: `${path.basename(metaFile)} of ${id} has a syntax error: correct it first, so nothing in it is lost` });
+      const bad = damaged(abs); if (bad) return json(res, 409, { error: `${bad} of ${id} has a syntax error: correct it first, so nothing in it is lost` });
       fs.mkdirSync(path.join(WS, home), { recursive: true });
       const to = `${home}/${freeId(path.join(WS, home), id)}`, dest = path.join(WS, to), [was, now] = toLib ? ['project.json', 'item.json'] : ['item.json', 'project.json'];
       fs.renameSync(abs, dest);
@@ -387,11 +412,7 @@ http.createServer(async (req, res) => {
       if (toLib) { meta.id = path.basename(to); if (meta.category === 'project') delete meta.category; }
       if (fs.existsSync(path.join(dest, was)) && !fs.existsSync(path.join(dest, now))) fs.renameSync(path.join(dest, was), path.join(dest, now));
       fs.writeFileSync(path.join(dest, now), JSON.stringify(meta, null, 2) + '\n');
-      // what Claude has not read yet (drops, marks, napkin) must name the new folder
-      const old = new RegExp(`${rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g');
-      for (const f of ['imports.json', 'annotation.json', 'napkin.json', 'element.json'].map(n => path.join(OUT, n)).filter(fs.existsSync)) { const s = fs.readFileSync(f, 'utf8'), n = s.replace(old, () => to); if (n !== s) fs.writeFileSync(f, n); }
-      keepOff(rel, to);
-      if (current === rel) { send({ type: 'moved', from: rel, to }); setOpen(to); }   // 'moved' first: the viewer keeps the marks
+      relocated(rel, to);
       return json(res, 200, { ok: true, path: to });
     }
     if (p === '/api/delete') {   // never deletes: moves the folder to workspace/.trash/
@@ -416,7 +437,7 @@ http.createServer(async (req, res) => {
       installPlugin(u.searchParams.get('id'), send).catch(e => send({ type: 'plugin', id: u.searchParams.get('id'), done: true, ok: false, line: e.message }));
       return json(res, 202, { started: true });
     }
-    if (p === '/api/project/new' && req.method === 'POST') { const dir = newProject(WS); setOpen(dir); send({ type: 'tab', name: 'preview' }); return json(res, 200, { path: dir }); }
+    if (p === '/api/project/new' && req.method === 'POST') { const dir = newProject(WS, (u.searchParams.get('name') || '').trim().slice(0, 120)); setOpen(dir); send({ type: 'tab', name: 'preview' }); return json(res, 200, { path: dir }); }
     if (p === '/api/import' && req.method === 'POST') {   // a file dropped on the window: ?name=plan.dwg&to=preview|library|projects&target=projects/x
       const name = path.basename(u.searchParams.get('name') || 'file'), buf = await body(req);
       try { const r = await importFile({ WS, OUT, buf, name, target: u.searchParams.get('target'), to: u.searchParams.get('to'), send });
@@ -443,7 +464,7 @@ http.createServer(async (req, res) => {
       } catch (e) { return json(res, 422, { error: e.message }); }
     }
     if (p === '/api/context') {   // text for Claude Code; ?consume=1 only returns it once (used by the prompt hook)
-      const c = u.searchParams.get('consume') === '1', txt = importNotes(OUT, c) + napkinText(c) + elementText(c) + contextText(c) + (c ? upgradesText(true) : '');
+      const c = u.searchParams.get('consume') === '1', txt = movedText(c) + importNotes(OUT, c) + napkinText(c) + elementText(c) + contextText(c) + (c ? upgradesText(true) : '');
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); return res.end(txt);
     }
     if (p === '/api/upgrades') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); return res.end(upgradesText(false)); }

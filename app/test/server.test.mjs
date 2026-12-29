@@ -260,6 +260,32 @@ test('move stops for an item used by a project of the same name or in a loop, an
   fs.writeFileSync(path.join(ws, proj.path, 'project.json'), '{ "name": "Barn", "notes": ["keep"], }');
   assert.equal(await move(proj.path), 409); assert.match(readWs(proj.path, 'project.json'), /keep/);
 });
+test('a project is named first, and renaming it renames the folder', async () => {
+  const post = u => fetch(`${B}${u}`, { method: 'POST' }).then(async r => ({ code: r.status, ...await r.json() })), rename = (p, n) => post(`/api/rename?path=${encodeURIComponent(p)}&name=${encodeURIComponent(n)}`);
+  const say = e => fetch(`${B}/api/claude/event`, { method: 'POST', body: JSON.stringify({ session_id: 'rn', cwd: ws, hook_event_name: e }) });
+  for (const id of ['session', 'rn']) await fetch(`${B}/api/claude/event`, { method: 'POST', body: JSON.stringify({ session_id: id, cwd: ws, hook_event_name: 'SessionEnd' }) });   // left by other tests
+  const hook = async () => { const t = await fetch(`${B}/api/hook`, { method: 'POST', body: JSON.stringify({ session_id: 'rn', cwd: ws, hook_event_name: 'UserPromptSubmit' }) }).then(r => r.text()); await say('Stop'); return t; }, listed = async p => (await fetch(`${B}/api/list`).then(r => r.json())).projects.find(x => x.path === p);
+  const a = await post(`/api/project/new?name=${encodeURIComponent('Žalia gatvė 11, "Šiaurė"')}`); assert.equal(a.path, 'projects/zalia-gatve-11-siaure');
+  assert.equal((await listed(a.path)).name, 'Žalia gatvė 11, "Šiaurė"'); assert.match(readWs(a.path, 'model.js'), /title: "Žalia gatvė 11, \\"Šiaurė\\""/);
+  await hook(); fs.writeFileSync(path.join(ws, a.path, 'notes.txt'), 'mine'); const { added, changed } = await listed(a.path); assert.ok(added > 0 && changed > 0);
+  const b = await rename(a.path, 'Rose street'); assert.equal(b.path, 'projects/rose-street'); assert.equal(readWs(b.path, 'notes.txt'), 'mine'); assert.ok(!fs.existsSync(path.join(ws, a.path)));
+  assert.equal((await fetch(`${B}/api/list`).then(r => r.json())).open, b.path, 'the open project stays open'); assert.equal((await listed(b.path)).changed, changed, 'renaming is not a change of the model');
+  assert.match(await hook(), /projects\/zalia-gatve-11-siaure is now projects\/rose-street/); assert.doesNotMatch(await hook(), /is now/, 'told once');
+  const c = await post('/api/project/new?name=Rose%20street'); assert.equal(c.path, 'projects/rose-street-2'); assert.equal((await rename(c.path, 'Rose Street')).path, c.path, 'its number stays');
+  assert.equal((await rename(c.path, 'Дом')).path, c.path, 'no letters for a folder: only the name changes'); assert.equal((await listed(c.path)).name, 'Дом');
+  const d = await post('/api/project/new?name=Shed'); await rename(d.path, 'Shed one'); const e = await post('/api/project/new?name=Shed'); await rename(e.path, 'Shed two');
+  const told = await hook(); assert.match(told, /projects\/shed is now projects\/shed-two/); assert.doesNotMatch(told, /shed-one/, 'one folder name has one answer');
+  fs.writeFileSync(path.join(ws, e.path.replace('shed', 'shed-two'), 'project.json'), '{ "name": 2024 }'); assert.equal((await listed('projects/shed-two')).name, '2024', 'a number for a name does not stop the lists');
+  // Claude is working: the folder stays where Claude saves
+  await say('UserPromptSubmit'); const no = await rename(b.path, 'Other'); assert.equal(no.code, 409); assert.match(no.error, /Claude is working/); assert.equal((await rename(b.path, 'Rose, street')).code, 200, 'only the name'); await say('SessionEnd');
+  // a library item that a project places keeps its folder; a free one follows its name
+  const item = await drop('kettle.glb', await boxGlb(), { to: 'library' }); fs.writeFileSync(path.join(ws, b.path, 'model.js'), "export default async ({ place }) => { await place('kettle'); }");
+  assert.equal((await rename(item.path, 'Teapot')).path, item.path); fs.writeFileSync(path.join(ws, b.path, 'model.js'), 'export default () => {}');
+  const t = await rename(item.path, 'Teapot'); assert.equal(t.path, 'library/items/teapot'); assert.equal(JSON.parse(readWs(t.path, 'item.json')).id, 'teapot');
+  fs.writeFileSync(path.join(ws, c.path, 'project.json'), '{ "name": "x", "notes": ["keep"], }'); assert.equal((await rename(c.path, 'New')).code, 409); assert.match(readWs(c.path, 'project.json'), /keep/);
+  for (const bad of ['projects/..', '../x', 'projects', 'projects/none', `${b.path}/imports`]) assert.equal((await rename(bad, 'x')).code, 400, bad);
+  assert.equal((await fetch(`${B}/api/rename?path=${b.path}&name=x`)).status, 404, 'a link cannot rename');
+});
 test('saved views: one at a time, kept beside the model, moved with it, never written over a damaged file', async () => {
   const p = (await drop('viewed.glb', await boxGlb(), { to: 'projects' })).path, url = q => `${B}/api/views?path=${encodeURIComponent(q)}`, post = (q, v) => fetch(url(q), { method: 'POST', body: JSON.stringify(v) }), get = q => fetch(url(q)).then(r => r.json());
   const v = { name: 'Door', pos: [1, 2, 3], target: [0, 0, 0] }, w = { ...v, name: 'Roof' }; assert.deepEqual(await get(p), []);

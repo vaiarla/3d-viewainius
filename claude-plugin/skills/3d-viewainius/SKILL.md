@@ -10,7 +10,7 @@ Start with the `workspace` tool: it tells you where the folder is and what it ho
 
 ```
 library/items/<id>/   model.js, item.json (sizes + sources), optional model.glb; reusable parts (a miner, a rack, a pump)
-projects/<id>/        model.js, project.json; places library items, optional imports/<name>/underlay.json (a dropped plan)
+projects/<id>/        <id> is the project's name in lowercase with dashes (Dog house: dog-house); model.js, project.json; places library items, optional imports/<name>/underlay.json (a dropped plan)
 ```
 
 ## Leave the app alone

@@ -25,6 +25,10 @@ Rules for everything the app draws. Read before any interface change; mockups fo
 ## Offers
 - Something the user may do with the open model is a line at the top, between the panels and the view bar (`#upline`): a title, one short sentence, one orange button, "Not now". One at a time, and never again after "Not now".
 
+## Lists of models
+- Two ways to show the same things are one fused switch (`.seg`) with an icon each, the active one orange. An order is a menu (`.dd`) that names the current choice.
+- Going from one to the other glides (260 ms), and not at all when the system asks for less motion.
+
 ## Choices
 - One of several: radio buttons, one per line (`.cbx.rd`). On or off: a checkbox (`.cbx`). The whole line is clickable; long text wraps to the left.
 - A button that takes something back (Reset) is filled orange while there is something to take back, and grey otherwise.

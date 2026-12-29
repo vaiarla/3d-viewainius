@@ -8,6 +8,7 @@ import { APP } from './paths.mjs';
 import { imageSize } from 'image-size';
 import { modelCode, itemMeta, writeNew } from './importers/scaffold.mjs';
 import { findTool, sketchupApp, isRunning, launchApp, rasterize, DWG_READER } from './platform.mjs';
+import { slug } from './viewer/slug.js';
 
 const has = fs.existsSync;
 
@@ -43,7 +44,6 @@ const KIND = { '.dwg': 'plan', '.dxf': 'plan', '.skp': 'skp', '.stp': 'step', '.
 const PICTURE_MAX_PX = 4096;       // larger pictures are scaled down for the 3D view; the original is kept
 const PICTURE_ASSUMED_WIDTH_M = 10;  // a picture carries no scale: shown this wide until the user gives a real size
 const ACCEPTS = Object.keys(KIND);
-const slug = s => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'import';
 const run = (cmd, args, opts = {}) => new Promise((ok, no) => {
   const c = spawn(cmd, args, { windowsHide: true, ...opts }); let out = '', err = '';
   c.stdout.on('data', d => out += d); c.stderr.on('data', d => err += d);
@@ -62,14 +62,14 @@ export default async function build({ underlay, view, info }) {
 
 // ---------- a new, empty project (the + tile): waits for dropped files or for Claude ----------
 const EMPTY_MARK = '// Empty project: drop a plan, a picture or a PDF on the window, or tell Claude what to build.';
-const EMPTY_MODEL = `${EMPTY_MARK}\nexport default async function build({ info }) {\n  info({ title: 'New project', notes: ['Empty. Drop a plan, a picture or a PDF on the window, or tell Claude what to build.'] });\n}\n`;
+const emptyModel = title => `${EMPTY_MARK}\nexport default async function build({ info }) {\n  info({ title: ${JSON.stringify(title)}, notes: ['Empty. Drop a plan, a picture or a PDF on the window, or tell Claude what to build.'] });\n}\n`;
 const untouched = file => has(file) && fs.readFileSync(file, 'utf8').startsWith(EMPTY_MARK);
 export function freeId(home, base) { let id = base, n = 2; while (has(path.join(home, id))) id = `${base}-${n++}`; return id; }   // a folder name nothing uses yet
-export function newProject(WS) {
-  const id = freeId(path.join(WS, 'projects'), 'new-project'), n = +(id.match(/\d+$/)?.[0] || 1) + 1;
+export function newProject(WS, name) {   // the folder is named after the project
+  const id = freeId(path.join(WS, 'projects'), slug(name || '', 'new-project')), n = id.match(/^new-project-(\d+)$/)?.[1], title = name || (n ? `New project ${n}` : 'New project');
   const dir = path.join(WS, 'projects', id); fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'model.js'), EMPTY_MODEL);
-  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify({ name: n > 2 ? `New project ${n - 1}` : 'New project', category: 'project', notes: [`Started empty ${new Date().toISOString().slice(0, 10)}.`] }, null, 2));
+  fs.writeFileSync(path.join(dir, 'model.js'), emptyModel(title));
+  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify({ name: title, category: 'project', notes: [`Started empty ${new Date().toISOString().slice(0, 10)}.`] }, null, 2));
   return `projects/${id}`;
 }
 
