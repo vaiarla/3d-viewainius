@@ -85,7 +85,7 @@ const panel = (id, title, body, { sum, folded = false } = {}) => { const el = $(
   el.innerHTML = `<button class="ph" data-collapse="${id}" title="Collapse or expand"><span>${esc(title)}</span>${sum != null ? `<em>${sum}</em>` : ''}<i><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l4 4 4-4"/></svg></i></button><div class="pb"><div class="pi">${body}</div></div>`; };
 document.addEventListener('click', e => { const b = e.target.closest('[data-collapse]'); if (!b) return; const id = b.dataset.collapse;
   collapsed[id] = !$('#' + id).classList.contains('min'); localStorage.setItem('collapsed', JSON.stringify(collapsed));
-  $('#' + id).classList.toggle('min', collapsed[id]); });
+  $('#' + id).classList.toggle('min', collapsed[id]); cards.refresh(); });
 
 // ---------- Elements: the library items the open project uses and the files imported into it ----------
 // A click selects one for Claude; its name is unique in the list, so the user can also just say it.
@@ -128,7 +128,7 @@ $('#elements').addEventListener('click', e => { const b = e.target.closest('[dat
 // ---------- neutral controls, generated from what the model declares ----------
 // Cards the user arranges (cards.js): Layers, Options, Sliders, and Info when it was dragged away from the right column. A card with nothing in it is hidden.
 const cards = createCards($('#controls'), $('#info'), $('#timeline'));
-const timeline = createTimeline({ el: $('#timeline'), stage, esc, toast }); stage.onTime = () => timeline.move();
+const timeline = createTimeline({ el: $('#timeline'), stage, esc, toast, folded: () => collapsed.timeline, onSize: () => cards.refresh() }); stage.onTime = () => timeline.move();
 const GROUPS = { model: '3D model', plans: '2D plans', notes: 'Annotations' };
 function buildControls() {
   const m = stage.model, el = $('#controls');

@@ -181,9 +181,10 @@ Status: OPEN · Severity: low · Found: 2026-12-28 (code review)
 - **Cause:** `span()` and `moment()` in `app/viewer/timeline.js` round negative numbers down. **Why open:** no model starts before zero. **Test:** none.
 
 ## BUG-026 — In a narrow window the right column covers the end of the timeline tile
-Status: OPEN · Severity: low · Found: 2026-12-28 (code review)
+Status: FIXED 2026-12-29 · Severity: low · Found: 2026-12-28 (code review)
 - **Symptom:** under about 1100 px, a long Info card or the Elements list lies over the speed and still buttons.
 - **Cause:** the tile is centred and up to 600 px wide (`#timeline` in `app/viewer/index.html`). **Way around:** drag the tile, or make the window wider. **Test:** none.
+- **Fix (0.2.36):** the tile gets narrower, then moves, and no card covers another (`arrange()` in `app/viewer/cards.js`). **Test:** `app/test/cards.test.mjs`; windows from 900 × 600 checked in Chrome.
 
 ## BUG-027 — A shared model misses library items whose ids stand only in a data file
 Status: OPEN · Severity: low · Found: 2026-12-28 (code review)
